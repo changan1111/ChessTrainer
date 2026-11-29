@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chess Coach</title>
+<style>
+:root{--ink:#16233a;--bg:#f3f6fa;--card:#fff;--l:#e6edf5;--d:#5b82ab;--acc:#f0a30a;--mut:#5f6f86;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--ink:#e8eef7;--bg:#0e1624;--card:#18243a;--l:#cfdbe8;--d:#4a6e96;--mut:#9fb0c6;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Avenir Next","Trebuchet MS",ui-rounded,system-ui,sans-serif}
+main{max-width:540px;margin:0 auto;padding:12px 12px 48px}
+h1{font-size:1.5rem;margin:4px 0 2px;letter-spacing:-.01em}
+h2{font-size:1.2rem;margin:0 0 6px}
+.sub{margin:0 0 10px;color:var(--mut);font-size:.92rem}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+select,button{font:inherit;color:inherit;background:var(--card);border:1.5px solid var(--d);border-radius:10px;padding:8px 10px;min-height:42px}
+select{flex:1;min-width:0}
+button{cursor:pointer;font-weight:700;flex:1}
+button.pri{background:var(--acc);border-color:var(--acc);color:#16233a}
+#st{font-weight:700;margin:8px 2px}
+#bd{display:grid;grid-template-columns:repeat(8,1fr);width:100%;aspect-ratio:1;border:6px solid var(--ink);border-radius:12px;overflow:hidden;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.sq{position:relative;display:flex;align-items:center;justify-content:center;font-size:calc(var(--s,40px)*.8);line-height:1}
+.sq.l{background:var(--l)}.sq.d{background:var(--d)}
+.sq[data-r]::before{content:attr(data-r);position:absolute;top:2px;left:3px;font-size:10px;font-weight:700;opacity:.65;line-height:1}
+.sq[data-f]::after{content:attr(data-f);position:absolute;bottom:2px;right:3px;font-size:10px;font-weight:700;opacity:.65;line-height:1}
+.sq.lm{box-shadow:inset 0 0 0 100px rgba(240,163,10,.38)}
+.sq.sel{box-shadow:inset 0 0 0 4px var(--acc)}
+.sq.hn{box-shadow:inset 0 0 0 4px #2e9e6b,inset 0 0 0 100px rgba(46,158,107,.3)}
+.sq.ck{box-shadow:inset 0 0 0 100px rgba(214,69,69,.55)}
+.pw{color:#fff;-webkit-text-stroke:1.5px #16233a;paint-order:stroke fill}
+.pb{color:#16233a;text-shadow:0 1px 0 rgba(255,255,255,.4)}
+.dot{position:absolute;width:26%;height:26%;border-radius:50%;background:rgba(22,35,58,.35)}
+.dot.cap{width:90%;height:90%;background:none;border:4px solid rgba(22,35,58,.35)}
+#mv{margin-top:8px;font-size:.9rem;color:var(--mut);overflow-x:auto;white-space:nowrap}
+.card{background:var(--card);border:1px solid rgba(91,130,171,.35);border-radius:14px;padding:12px 14px;margin-top:12px}
+.card p{margin:6px 0}
+.card ul,.card ol{margin:4px 0 8px;padding-left:20px}
+.card li{margin:4px 0}
+.chip{display:inline-block;padding:1px 10px;border-radius:99px;font-weight:700;font-size:.85rem;color:#fff}
+.c-b{background:#2e9e6b}.c-g{background:#3b82c4}.c-i{background:#b07a00}.c-m{background:#d0661f}.c-x{background:#d64545}
+[hidden]{display:none!important}
+#v3{width:100%;aspect-ratio:1;border:6px solid var(--ink);border-radius:12px;overflow:hidden;background:linear-gradient(#3a5683,#16233a)}
+#v3 canvas{display:block;width:100%;height:100%;touch-action:none}
+</style>
+</head>
+<body>
+<main>
+<h1>Chess Coach</h1>
+<p class="sub">Play the computer. Your coach checks every move and gives a verdict at the end.</p>
+<div class="bar">
+<select id="lvl" aria-label="Computer level"><option value="1">Beginner</option><option value="2" selected>Club player</option><option value="3">Tough</option></select>
+<select id="side" aria-label="Play as"><option value="w">Play White</option><option value="b">Play Black</option></select>
+<select id="live" aria-label="Coach timing"><option value="1">Coach: every move</option><option value="0">Coach: at the end</option></select>
+</div>
+<div class="bar">
+<button class="pri" id="nw">New game</button>
+<button id="hb">Hint</button>
+<button id="tb">3D view</button>
+<button id="fb">Verdict</button>
+</div>
+<div id="st">Loading chess engine…</div>
+<div id="bd" aria-label="Chess board"></div>
+<div id="v3" hidden aria-label="3D chess board"></div>
+<div id="mv">Moves will appear here.</div>
+<div class="card" id="coach"><p>Pick a level and press New game. Tap a piece, then tap where it should go.</p></div>
+<div id="vd"></div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+if(typeof Chess==="undefined"){document.body.innerHTML="<p style='padding:20px'>Could not load the chess library. Check your internet connection and reload.</p>";throw 0}
+const NM={p:"pawn",n:"knight",b:"bishop",r:"rook",q:"queen",k:"king"},GL={p:"♟",n:"♞",b:"♝",r:"♜",q:"♛",k:"♚"};
+const LVL={1:[3,1],2:[8,8],3:[10,20]};
+const G=new Chess();
+let me="w",level=2,live=true,busy=true,over=false,sel=null,last=null,hint=null,hintStep=0,hints=0,log=[],gid=0,pre=null,sf=null,q=Promise.resolve();
+const cl=x=>Math.max(-1000,Math.min(1000,x));
+const setSt=t=>{$("st").textContent=t};
+
+/* ---------- Stockfish (loaded from cdnjs through a blob worker) ---------- */
+const ready=(async()=>{
+ try{
+  const t=await (await fetch("https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js")).text();
+  sf=new Worker(URL.createObjectURL(new Blob([t],{type:"application/javascript"})));
+  sf.postMessage("uci");
+ }catch(e){setSt("The chess engine could not load. Check your internet connection and reload.");await new Promise(()=>{})}
+})();
+function raw(fen,depth,skill){
+ return ready.then(()=>new Promise(res=>{
+  let sc=0;
+  sf.onmessage=ev=>{
+   const l=ev.data;if(typeof l!=="string")return;
+   if(l.startsWith("info")&&l.includes(" score ")){
+    const pv=l.match(/multipv (\d+)/);if(pv&&pv[1]!=="1")return;
+    if(/lowerbound|upperbound/.test(l))return;
+    const m=l.match(/score (cp|mate) (-?\d+)/);
+    if(m){const v=+m[2];sc=m[1]==="cp"?v:(v>0?1:-1)*(10000-Math.abs(v)*10)}
+   }
+   if(l.startsWith("bestmove")){sf.onmessage=null;res({sc,mv:l.split(" ")[1]})}
+  };
+  sf.postMessage("setoption name Skill Level value "+skill);
+  sf.postMessage("position fen "+fen);
+  sf.postMessage("go depth "+depth);
+ }));
+}
+const search=(f,d,k)=>q=q.then(()=>raw(f,d,k));
+const prep=()=>{const f=G.fen();pre={f,p:search(f,10,20)}};
+const uci=(c,s)=>c.move({from:s.slice(0,2),to:s.slice(2,4),promotion:s[4]||"q"});
+
+/* ---------- Board ---------- */
+function render(){
+ const bd=$("bd"),fl=me==="b",b=G.board(),lg=sel?G.moves({square:sel,verbose:true}):[];
+ let ck=null;
+ if(G.in_check())for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=b[r][c];if(p&&p.type==="k"&&p.color===G.turn())ck=[r,c]}
+ let h="";const hl={},tg=[];
+ for(let i=0;i<8;i++)for(let j=0;j<8;j++){
+  const r=fl?7-i:i,c=fl?7-j:j,f="abcdefgh"[c],sq=f+(8-r),p=b[r][c],t=lg.find(m=>m.to===sq);
+  let k="sq "+((r+c)%2?"d":"l");
+  if(last&&(sq===last.from||sq===last.to))k+=" lm";
+  if(sq===sel)k+=" sel";
+  if(hint&&((hintStep>0&&sq===hint.from)||(hintStep>1&&sq===hint.to)))k+=" hn";
+  if(ck&&ck[0]===r&&ck[1]===c)k+=" ck";
+  hl[sq]=k;if(t)tg.push([sq,!!t.captured]);
+  h+=`<div class="${k}" data-sq="${sq}"${j===0?` data-r="${8-r}"`:""}${i===7?` data-f="${f}"`:""}>${p?`<span class="${p.color==="w"?"pw":"pb"}">${GL[p.type]}\uFE0E</span>`:""}${t?`<i class="dot${t.captured?" cap":""}"></i>`:""}</div>`;
+ }
+ bd.innerHTML=h;bd.style.setProperty("--s",bd.clientWidth/8+"px");
+ let s="";G.history().forEach((x,i)=>{s+=(i%2?"":`${i/2+1}. `)+x+" "});
+ $("mv").textContent=s||"Moves will appear here.";$("mv").scrollLeft=1e5;
+ RS={b,hl,tg};if(v3)draw3();
+}
+$("bd").onclick=e=>{const s=e.target.closest(".sq");if(s)tap(s.dataset.sq)};
+function tap(sq){
+ if(busy||over||G.turn()!==me)return;
+ const p=G.get(sq);
+ if(sel&&sel!==sq&&G.moves({square:sel,verbose:true}).some(m=>m.to===sq)){const f=sel;sel=null;userMove(f,sq);return}
+ sel=p&&p.color===me?sq:null;render();
+}
+addEventListener("resize",render);
+
+/* ---------- Coaching ---------- */
+function explain(m,bm,rp,s1,e2,ply){
+ const loss=Math.max(0,cl(s1)+cl(e2));
+ if(loss<=40){
+  if(G.in_checkmate())return "Checkmate! Brilliant finish.";
+  if(/[kq]/.test(m.flags))return "Castling tucks your king away and wakes up a rook. Great habit.";
+  if(m.captured)return `Nice, you won a ${NM[m.captured]}. Always check it isn’t protected first.`;
+  if(G.in_check())return "Check! Forcing moves keep the computer busy.";
+  if((m.piece==="n"||m.piece==="b")&&ply<30&&m.from[1]===(me==="w"?"1":"8"))return `Good development: your ${NM[m.piece]} joins the game.`;
+  if(m.piece==="p"&&"de".includes(m.to[0])&&"45".includes(m.to[1]))return "Taking space in the centre gives your pieces room.";
+  return loss<=10?"Solid move. It improves your position.":"Fine move. Keep every piece active.";
+ }
+ let t="";
+ if(e2>5000&&rp)t=`This allows checkmate with ${rp.san}! `;
+ else if(rp&&rp.captured&&loss>60)t=`Now the computer can take your ${NM[rp.captured]} with ${rp.san}. Before each move ask: what can be captured? `;
+ const why=s1>5000?" (checkmate!)":bm.captured?` (wins a ${NM[bm.captured]})`:"";
+ return t+`Better was ${bm.san}${why}.`;
+}
+const gradeOf=l=>l<=10?["Best","b"]:l<=40?["Good","g"]:l<=100?["Inaccuracy","i"]:l<=250?["Mistake","m"]:["Blunder","x"];
+function showCoach(e){
+ $("coach").innerHTML=live?`<span class="chip c-${e.gc}">${e.gn}</span> <b>${e.no}${me==="w"?".":"…"} ${e.san}</b><p>${e.text}</p>`:"<p>Move saved. The full review comes at the end.</p>";
+}
+$("live").onchange=()=>{live=$("live").value==="1"};
+
+/* ---------- Game flow ---------- */
+async function userMove(from,to){
+ const id=gid;busy=true;hint=null;hintStep=0;setSt("Coach is checking your move…");
+ const fb=G.fen(),ply=G.history().length,s1=await pre.p;if(id!==gid)return;
+ const m=G.move({from,to,promotion:"q"});last=m;render();
+ let e2=0,s2=null;
+ if(G.in_checkmate())e2=-10000;
+ else if(!G.game_over()){s2=await search(G.fen(),10,20);if(id!==gid)return;e2=s2.sc}
+ const loss=s1.mv.slice(0,4)===from+to?0:Math.max(0,cl(s1.sc)+cl(e2)),[gn,gc]=gradeOf(loss);
+ const bm=uci(new Chess(fb),s1.mv);
+ const rp=s2?uci(new Chess(G.fen()),s2.mv):null;
+ const e={no:Math.floor(ply/2)+1,san:m.san,gn,gc,loss,best:bm.san,
+  dev:(m.piece==="n"||m.piece==="b")&&m.from[1]===(me==="w"?"1":"8")&&ply<30,castle:/[kq]/.test(m.flags),
+  text:explain(m,bm,rp,s1.sc,e2,ply)};
+ log.push(e);showCoach(e);
+ if(G.game_over()){afterMove();return}
+ cpuMove(s2);
+}
+async function cpuMove(s){
+ const id=gid;busy=true;setSt("Computer is thinking…");render();
+ let mv=s&&level===3?s.mv:null;
+ if(!mv){const[d,k]=LVL[level];mv=(await search(G.fen(),d,k)).mv;if(id!==gid)return}
+ last=uci(G,mv);afterMove();
+}
+function afterMove(){
+ hint=null;hintStep=0;busy=false;render();
+ if(G.game_over()){over=true;setSt(G.in_checkmate()?"Checkmate!":"Game over: draw");showVerdict();return}
+ prep();setSt(G.in_check()?"Check! Your move.":"Your move");
+}
+async function doHint(){
+ if(busy||over||G.turn()!==me||!pre)return;
+ const id=gid;if(hintStep===0)hints++;
+ setSt("Coach is thinking…");
+ const s=await pre.p;if(id!==gid||busy)return;
+ const b=uci(new Chess(G.fen()),s.mv);hint=b;hintStep=Math.min(hintStep+1,2);
+ $("coach").innerHTML=hintStep===1?`<p><b>Hint:</b> look at your ${NM[b.piece]} on ${b.from}. What can it do? Press Hint again for the move.</p>`:`<p><b>Hint:</b> try ${b.san}.</p>`;
+ setSt("Your move");render();
+}
+function finish(){
+ if(!log.length){$("coach").innerHTML="<p>Play a few moves first, then ask for the verdict.</p>";return}
+ if(over)return;
+ over=true;busy=false;gid++;render();setSt("Game ended");showVerdict();
+}
+function newGame(){
+ gid++;me=$("side").value;az=me==="b"?Math.PI:0;level=+$("lvl").value;live=$("live").value==="1";
+ G.reset();log=[];sel=null;last=null;hint=null;hintStep=0;hints=0;over=false;busy=false;pre=null;
+ $("vd").innerHTML="";
+ $("coach").innerHTML="<p>Make your first move. Your coach will comment as you play.</p>";
+ if(sf)sf.postMessage("ucinewgame");
+ render();
+ if(me==="b")cpuMove(null);else{prep();setSt("Your move (White)")}
+}
+
+/* ---------- Verdict ---------- */
+function showVerdict(){
+ const n=log.length,c={b:0,g:0,i:0,m:0,x:0};log.forEach(e=>c[e.gc]++);
+ const avg=n?log.reduce((s,e)=>s+Math.min(e.loss,500),0)/n:0,acc=Math.round(100*Math.exp(-avg/120));
+ const res=G.in_checkmate()?(G.turn()===me?"You lost by checkmate.":"You won by checkmate!"):G.game_over()?"The game ended in a draw.":"You ended the game early.";
+ const dev=log.filter(e=>e.dev).length,cast=log.some(e=>e.castle),good=[],fix=[],plan=[];
+ if(n&&c.b+c.g>=n*.7)good.push("Most of your moves were good or best.");
+ if(dev>=3)good.push("You developed your knights and bishops early.");
+ if(cast)good.push("You castled to protect your king.");
+ if(!c.x&&n>=6)good.push("No blunders. Careful play.");
+ if(!good.length)good.push("You played a full game. That is how learning starts.");
+ if(c.x+c.m>=2){fix.push("Hanging pieces and missed threats cost you the most.");plan.push("Before every move say: “What can the computer capture or attack after this?”")}
+ if(!cast&&n>=8){fix.push("You did not castle.");plan.push("Castle by move 10: knights out, bishops out, then castle.")}
+ if(dev<3&&n>=6){fix.push("Few pieces came out early.");plan.push("In the first 10 moves, move each knight and bishop once. Avoid moving the same piece twice.")}
+ if(c.i>=3){fix.push("Several small slips (inaccuracies).");plan.push("On quiet moves, compare two candidate moves before choosing.")}
+ if(hints>3)fix.push(`You used ${hints} hints. Try deciding first, then check.`);
+ if(!fix.length)fix.push("Nothing big. Keep the habits that worked.");
+ plan.push("Replay this level until you win twice, then go one level up.");
+ plan.push("Look at each Mistake or Blunder below and find the better move on the board.");
+ const band=n<5?"too few moves for a fair rating":acc>=85&&!c.x?"Strong":acc>=70?"Solid":acc>=50?"Improving":"Building basics";
+ const rev=log.filter(e=>e.gc!=="b"&&e.gc!=="g").slice(0,10).map(e=>`<li><span class="chip c-${e.gc}">${e.gn}</span> ${e.no}${me==="w"?".":"…"} ${e.san}. Better: <b>${e.best}</b></li>`).join("");
+ $("vd").innerHTML=`<div class="card"><h2>Coach’s verdict</h2><p>${res}</p>
+<p><b>${acc}%</b> accuracy. Level: <b>${band}</b>.</p>
+<p>Best ${c.b}, Good ${c.g}, Inaccuracies ${c.i}, Mistakes ${c.m}, Blunders ${c.x}.</p>
+<b>What went well</b><ul>${good.map(x=>`<li>${x}</li>`).join("")}</ul>
+<b>Work on</b><ul>${fix.map(x=>`<li>${x}</li>`).join("")}</ul>
+<b>Do this next to improve faster</b><ol>${plan.slice(0,3).map(x=>`<li>${x}</li>`).join("")}</ol>
+${rev?`<b>Moves to review</b><ul>${rev}</ul>`:""}</div>`;
+ $("vd").scrollIntoView({behavior:"smooth"});
+}
+
+/* ---------- 3D view (three.js) ---------- */
+let v3=false,T=null,RS=null,az=0,el=.95,dist=13.5;
+const PF={
+ p:[[0,0],[.32,0],[.32,.1],[.18,.22],[.12,.46],[.22,.52],[.2,.66],[.1,.76],[0,.78]],
+ r:[[0,0],[.34,0],[.34,.1],[.22,.22],[.2,.62],[.31,.68],[.31,.9],[0,.9]],
+ b:[[0,0],[.34,0],[.34,.1],[.2,.24],[.12,.62],[.25,.72],[.2,.92],[.05,1.1],[0,1.14]],
+ q:[[0,0],[.36,0],[.36,.1],[.2,.24],[.14,.7],[.3,.84],[.3,1],[.14,1.08],[.1,1.22],[0,1.26]],
+ k:[[0,0],[.36,0],[.36,.1],[.2,.24],[.14,.7],[.3,.84],[.28,1.04],[0,1.06]],
+ n:[[0,0],[.34,0],[.34,.1],[.22,.22],[.2,.45],[0,.47]]
+};
+const GEO={},BX={};
+const lathe=t=>GEO[t]||(GEO[t]=new THREE.LatheGeometry(PF[t].map(a=>new THREE.Vector2(a[0],a[1])),20));
+const bx=(a,b,c)=>BX[[a,b,c]]||(BX[[a,b,c]]=new THREE.BoxGeometry(a,b,c));
+function mk(t,w,sq){
+ const g=new THREE.Group(),M=w?T.mw:T.mb,f=w?-1:1;
+ const add=(geo,x,y,z,rx)=>{const m=new THREE.Mesh(geo,M);m.position.set(x,y,z);if(rx)m.rotation.x=rx;m.userData.sq=sq;g.add(m)};
+ add(lathe(t),0,0,0);
+ if(t==="k"){add(bx(.12,.4,.12),0,1.24,0);add(bx(.34,.11,.12),0,1.3,0)}
+ if(t==="q")add(T.ball,0,1.3,0);
+ if(t==="n"){add(bx(.3,.62,.3),0,.72,0,.4*f);add(bx(.24,.2,.34),0,.86,.2*f,0)}
+ return g}
+function init3(){
+ const R=new THREE.WebGLRenderer({antialias:true,alpha:true});
+ R.setPixelRatio(Math.min(devicePixelRatio||1,2));$("v3").appendChild(R.domElement);
+ const S=new THREE.Scene(),C=new THREE.PerspectiveCamera(38,1,.1,100);
+ S.add(new THREE.AmbientLight(0xffffff,.7));
+ const L=new THREE.DirectionalLight(0xffffff,.75);L.position.set(4,9,5);S.add(L);
+ const fr=new THREE.Mesh(new THREE.BoxGeometry(8.6,.3,8.6),new THREE.MeshLambertMaterial({color:0x16233a}));fr.position.y=-.2;S.add(fr);
+ const sqs=[];
+ for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+  const m=new THREE.Mesh(new THREE.BoxGeometry(1,.1,1),new THREE.MeshLambertMaterial({color:0xffffff}));
+  m.position.set(c-3.5,-.05,r-3.5);m.userData={sq:"abcdefgh"[c]+(8-r),dark:(r+c)%2===1};S.add(m);sqs.push(m)}
+ const pg=new THREE.Group(),dg=new THREE.Group();S.add(pg,dg);
+ T={R,S,C,sqs,pg,dg,ray:new THREE.Raycaster(),
+  mw:new THREE.MeshLambertMaterial({color:0xf3efe4}),mb:new THREE.MeshLambertMaterial({color:0x1f2a44}),
+  dm:new THREE.MeshBasicMaterial({color:0x16233a,transparent:true,opacity:.45}),
+  ball:new THREE.SphereGeometry(.1,12,10),dot:new THREE.CylinderGeometry(.14,.14,.04,16),ring:new THREE.TorusGeometry(.4,.05,8,28)};
+ gest(R.domElement);
+}
+function draw3(){
+ if(!T||!RS)return;
+ const{b,hl,tg}=RS,w=$("v3").clientWidth;
+ if(T.w!==w){T.R.setSize(w,w,false);T.w=w}
+ T.sqs.forEach(m=>{const k=hl[m.userData.sq]||"",d=m.userData.dark;
+  m.material.color.setHex(/ ck/.test(k)?0xd64545:/ hn/.test(k)?0x2e9e6b:/ sel/.test(k)?0xf0a30a:/ lm/.test(k)?(d?0xa8924f:0xe8d9a0):d?0x5b82ab:0xe6edf5)});
+ [T.pg,T.dg].forEach(g=>{while(g.children.length)g.remove(g.children[0])});
+ for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=b[r][c];if(!p)continue;
+  const g=mk(p.type,p.color==="w","abcdefgh"[c]+(8-r));g.position.set(c-3.5,0,r-3.5);T.pg.add(g)}
+ tg.forEach(([sq,cap])=>{const m=new THREE.Mesh(cap?T.ring:T.dot,T.dm);
+  m.position.set("abcdefgh".indexOf(sq[0])-3.5,cap?.06:.04,8-sq[1]-3.5);if(cap)m.rotation.x=Math.PI/2;T.dg.add(m)});
+ const C=T.C;
+ C.position.set(Math.sin(az)*Math.cos(el)*dist,Math.sin(el)*dist,Math.cos(az)*Math.cos(el)*dist);
+ C.lookAt(0,0,0);C.updateMatrixWorld();T.R.render(T.S,C);
+}
+function gest(cv){
+ const P=new Map();let mv=0,pd=0;
+ const pick=e=>{
+  const r=cv.getBoundingClientRect();
+  T.ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:-((e.clientY-r.top)/r.height)*2+1},T.C);
+  const h=T.ray.intersectObjects([...T.sqs,T.pg],true).find(x=>x.object.userData.sq);
+  if(h)tap(h.object.userData.sq)};
+ cv.addEventListener("pointerdown",e=>{cv.setPointerCapture(e.pointerId);P.set(e.pointerId,[e.clientX,e.clientY]);mv=0;pd=0});
+ cv.addEventListener("pointermove",e=>{
+  const o=P.get(e.pointerId);if(!o)return;
+  const n=[e.clientX,e.clientY];P.set(e.pointerId,n);
+  if(P.size===1){mv+=Math.abs(n[0]-o[0])+Math.abs(n[1]-o[1]);az-=(n[0]-o[0])*.008;el=Math.max(.2,Math.min(1.45,el+(n[1]-o[1])*.006))}
+  else{const v=[...P.values()],d=Math.hypot(v[0][0]-v[1][0],v[0][1]-v[1][1]);if(pd)dist=Math.max(8,Math.min(22,dist*pd/d));pd=d;mv=99}
+  draw3()});
+ cv.addEventListener("pointerup",e=>{
+  if(P.has(e.pointerId)){const one=P.size===1;P.delete(e.pointerId);if(one&&mv<8)pick(e)}
+  if(P.size<2)pd=0});
+ cv.addEventListener("pointercancel",e=>{P.delete(e.pointerId);pd=0});
+ cv.addEventListener("wheel",e=>{e.preventDefault();dist=Math.max(8,Math.min(22,dist*(1+e.deltaY*.001)));draw3()},{passive:false});
+}
+function toggle3(){
+ if(typeof THREE==="undefined")return;
+ v3=!v3;
+ try{if(v3&&!T)init3()}catch(e){v3=false;$("coach").innerHTML="<p>3D is not supported on this device. Staying in 2D.</p>"}
+ $("bd").hidden=v3;$("v3").hidden=!v3;$("tb").textContent=v3?"2D view":"3D view";
+ if(v3)az=me==="b"?Math.PI:0;
+ render();
+}
+$("tb").onclick=toggle3;$("tb").hidden=typeof THREE==="undefined";
+
+$("nw").onclick=newGame;$("hb").onclick=doHint;$("fb").onclick=finish;
+render();
+ready.then(newGame);
+</script>
+</body>
+</html>
