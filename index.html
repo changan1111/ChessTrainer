@@ -102,7 +102,7 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#16233a}
 <div class="bar">
 <select id="mode" aria-label="Game mode"><option value="human">You vs Computer</option><option value="auto">Computer vs Computer (auto)</option></select>
 <select id="skin" aria-label="Board skin"><option value="classic">Board: Classic Blue</option><option value="wood">Board: Walnut Wood</option><option value="green">Board: Tournament Green</option><option value="coral">Board: Sunset Coral</option><option value="purple">Board: Royal Purple</option></select>
-<select id="spd" aria-label="Auto play speed" hidden><option value="vs">Very slow motion</option><option value="s" selected>Slow motion</option><option value="n">Normal speed</option><option value="f">Fast</option></select>
+<select id="spd" aria-label="Auto play speed" hidden><option value="0.5">Speed 0.5x (slow motion)</option><option value="1" selected>Speed 1x</option><option value="2">Speed 2x</option><option value="3">Speed 3x</option><option value="5">Speed 5x</option></select>
 <select id="lvl" aria-label="Computer rating" title="Computer rating (approximate Elo)"></select>
 <select id="lvl2" aria-label="Black computer rating" title="Black computer rating (approximate Elo)" hidden></select>
 <select id="side" aria-label="Play as"><option value="w">Play White</option><option value="b">Play Black</option></select>
@@ -663,7 +663,7 @@ async function cpuMove(s){
 }
 /* ---------- Auto play (computer vs computer) ---------- */
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const SPD={vs:[3000,6000,2500],s:[1800,3500,1500],n:[600,1000,400],f:[150,350,100]};
+const spdF=()=>+$("spd").value||1,SPD=()=>[600,1000,400].map(x=>x/spdF());
 let cm=[];
 function syncMode(){
  auto=$("mode").value==="auto";
@@ -686,16 +686,16 @@ function describe(m,who){
  return t+(t.endsWith("!")?"":".");
 }
 async function autoLoop(id){
- cm=[];await sleep(700);
+ cm=[];await sleep(700/spdF());
  while(id===gid&&!G.game_over()){
   while(paused&&id===gid){setSt("Paused. Press Resume to continue.");await sleep(200)}
   if(id!==gid)return;
   const side=G.turn(),who=side==="w"?"White":"Black",R=+$(side==="w"?"lvl":"lvl2").value;
   setSt(`${who} (rated ${R}) is thinking…`);
   const mv=await pickMove(G.fen(),R);if(id!==gid)return;
-  const r=await search(G.fen(),8,20);if(id!==gid)return;
+  const r=await search(G.fen(),spdF()>=3?5:spdF()>=2?6:8,20);if(id!==gid)return;
   setEval(side==="w"?r.sc:-r.sc);
-  const sp=SPD[$("spd").value];
+  const sp=SPD();
   setSt(`${who} will move the ${NM[G.get(mv.slice(0,2)).type]} from ${mv.slice(0,2)} to ${mv.slice(2,4)}…`);
   await new Promise(res=>playMove(mv,res,sp[0],sp[1]));if(id!==gid)return;
   const m=uci(G,mv);last=m;lastC=true;sfx(kindOf(m),side==="w"?"u":"c");render();
