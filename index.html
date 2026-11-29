@@ -114,6 +114,7 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#16233a}
 <button id="hb">Hint</button>
 <button id="hm">Help this move</button>
 <button id="pz" hidden>Pause</button>
+<button id="to" hidden>Take over from here</button>
 <button id="tb">3D view</button>
 <button id="fb">Verdict</button>
 <button id="fs">Full screen</button>
@@ -332,7 +333,7 @@ function retry(){
 
 /* 6. Step through the game */
 function rvInit(){
- const H=G.history({verbose:true}),c=new Chess(),fens=[c.fen()];
+ const H=G.history({verbose:true}),c=START?new Chess(START):new Chess(),fens=[c.fen()];
  H.forEach(m=>{c.move({from:m.from,to:m.to,promotion:m.promotion||"q"});fens.push(c.fen())});
  rv={H,fens,i:H.length,before:false};
 }
@@ -452,7 +453,7 @@ const saveHB=()=>{try{localStorage.setItem("cc-hub",JSON.stringify(HB))}catch(e)
 function hubRec(e,okFirst,fail){const t=HB.th[e.th]||(HB.th[e.th]=[0,0]);if(fail)t[1]++;else if(okFirst){t[0]++;t[1]++}saveHB()}
 function renderHub(){
  const el=$("hub"),done=HB.s.l===td(),ws=Object.entries(HB.th).filter(x=>x[1][1]>=2).sort((a,b)=>a[1][0]/a[1][1]-b[1][0]/b[1][1])[0];
- el.innerHTML=`<b>Training Hub</b><p class="lg">Streak: <b>${HB.s.n}</b> day${HB.s.n===1?"":"s"}${done?" (today done)":""} · Rush best: <b>${HB.rush}</b></p>${ws&&ws[1][0]<ws[1][1]?`<p class="lg">Needs practice: <b>${ws[0]}</b> (${ws[1][0]} of ${ws[1][1]} right first try)</p>`:""}<p class="acts"><button class="pri" data-act="hubdaily">Daily 5${done?" again":""}</button><button data-act="hubrush">Puzzle Rush (3 min)</button><button data-act="hubspot">Spot the trick</button></p><p class="acts"><select id="hth">${THEMES.map(x=>`<option>${x}</option>`).join("")}</select><button data-act="hubtheme">Practise theme</button></p>`;
+ el.innerHTML=`<b>Training Hub</b><p class="lg">Streak: <b>${HB.s.n}</b> day${HB.s.n===1?"":"s"}${done?" (today done)":""} · Rush best: <b>${HB.rush}</b></p>${ws&&ws[1][0]<ws[1][1]?`<p class="lg">Needs practice: <b>${ws[0]}</b> (${ws[1][0]} of ${ws[1][1]} right first try)</p>`:""}<p class="acts"><button class="pri" data-act="hubdaily">Daily 5${done?" again":""}</button><button data-act="hubrush">Puzzle Rush (3 min)</button><button data-act="hubspot">Spot the trick</button></p><p class="acts"><button class="pri" data-act="hubhard">Hard position: play on</button></p><p class="lg">Hard position: a tough spot from a real game. You play on against the computer, and the verdict shows better moves.</p><p class="acts"><select id="hth">${THEMES.map(x=>`<option>${x}</option>`).join("")}</select><button data-act="hubtheme">Practise theme</button></p>`;
 }
 function hubStart(kind,list){
  gid++;busy=true;rv=null;HX=null;sel=null;
@@ -474,11 +475,30 @@ function hubDone(){
  setSt("Finished");render();renderHub();
 }
 
+/* ---------- Hard positions and take-over ---------- */
+let SFEN=null,START=null;
+const HP=[{"f":"r2qk2r/1pN2pp1/2n1p3/3pn2p/1P5P/2P2NB1/P4PP1/R2Q1RK1 b kq - 0 16","m":"d8c7","t":"Defend"},{"f":"r5k1/pppb1pp1/2nn4/P2p2qp/1N6/2P2P2/1BPP2PP/R2QrBK1 w - - 0 16","m":"d1e1","t":"Critical"},{"f":"3r1rk1/p3bppp/1q2pB2/1N1b4/1p6/1P2PN1P/P4PP1/R3RBK1 w - - 0 19","m":"f6e7","t":"Attack"},{"f":"4rrk1/p4ppp/bbpR4/4P3/2Q2B2/5N2/P1P2PPP/R5K1 b - - 0 18","m":"a6c4","t":"Defend"},{"f":"2rk1b1r/p1p2p1p/2q2p2/3P4/8/6B1/PP4RP/R6K w - - 0 22","m":"d5c6","t":"Attack"},{"f":"1r3k1r/3Nqp2/p1pp3b/4p2p/P1P5/3B1Q1P/1P3PP1/R3K2R b KQ - 0 22","m":"e7d7","t":"Defend"},{"f":"r1bqkbnr/pp3ppp/4p3/3pP3/3P3P/3n4/PP2NPP1/RNBQK2R w KQkq - 0 9","m":"d1d3","t":"Critical"},{"f":"2bq1rk1/1p3p1p/2ppn1p1/6P1/2P5/1P3NP1/3QPPB1/r4RK1 w - - 0 18","m":"f1a1","t":"Critical"},{"f":"r2qkb1r/pp3ppp/2p1pn2/3p4/1nPP4/1QN3P1/PPbBPPBP/2R1K1NR w Kkq - 6 9","m":"c1c2","t":"Attack"},{"f":"r1bq1k1r/b1p2p2/p1np1p1p/8/3P1N2/5N1P/Pp3PP1/R1BQ1RK1 w - - 0 16","m":"c1b2","t":"Attack"},{"f":"rn1q2k1/ppp2ppp/3p1n2/8/2BP2b1/2P2N2/P1P2PPP/1RBQr1K1 w - - 0 12","m":"d1e1","t":"Critical"},{"f":"2rq1rk1/4bppp/bpN1pn2/pN6/2PP1B2/P7/5PPP/R2QRBK1 b - - 0 17","m":"c8c6","t":"Defend"},{"f":"2kr4/ppp2pp1/2p5/2PP3p/Q7/P3KP2/1P3Rq1/3R4 b - - 0 23","m":"d8e8","t":"Attack"},{"f":"r1bqr1k1/pppnbp1p/6p1/4Q1B1/2B1P3/2N5/PPP2PPP/3RK2R w K - 7 12","m":"g5e7","t":"Attack"},{"f":"r1bk1b1r/ppp2ppp/5P2/1q1P4/8/8/PP2Q1PP/RqB2R1K w - - 0 14","m":"e2b5","t":"Critical"},{"f":"2r3k1/ppQ2p1p/2b3p1/4r3/P7/1P6/2P2PPP/R2R1BK1 b - - 0 21","m":"c8c7","t":"Defend"},{"f":"rn1qkbnr/1p3ppp/p3p3/1BppP3/3P4/2P2N2/PP3PPP/RNBQK2R b KQkq - 0 7","m":"a6b5","t":"Defend"},{"f":"rnbQ1rk1/pp2ppbp/5np1/P1p5/4P3/2N4P/1PP1BPP1/R1B1K1NR b KQ - 0 9","m":"f8d8","t":"Defend"},{"f":"7r/2pb1kp1/pp1p1p1p/7P/n1PN1B2/P2P4/P2KrPP1/1R6 w - - 0 23","m":"d4e2","t":"Defend"},{"f":"r3k2r/pp2np1p/1bp3p1/3pP3/B3P1b1/2PP4/PP1N2PP/R1B1qR1K w kq - 0 16","m":"f1e1","t":"Attack"},{"f":"1r2r1k1/p4pp1/4bn2/3p2R1/1Q1P1N1P/1P5P/1P3PB1/4R1K1 b - - 0 23","m":"b8b4","t":"Defend"},{"f":"r2qkb1r/pp3ppp/2p1pn2/8/1npP4/1QN3P1/PPRBPPBP/4K1NR w Kkq - 0 10","m":"b3a4","t":"Attack"},{"f":"r6r/p2Q1k2/2p3p1/4b1qp/1B6/P6P/1P3P2/R3K2R b KQ - 0 21","m":"f7g8","t":"Critical"},{"f":"rn1qkb1r/pp2ppp1/2pp1n1p/8/2PP4/2NbPN2/PP3PPP/R1BQK2R w KQkq - 0 7","m":"d1d3","t":"Critical"},{"f":"r1b1k1nr/p1p1bppp/2pp4/4P3/2B2BQ1/8/PPP2PPP/RN2K2R b KQkq - 0 9","m":"c8g4","t":"Critical"},{"f":"r3Rnk1/ppq2pp1/2p2pb1/P7/2BP3p/2Q3N1/1PP2PPP/R5K1 b - - 0 17","m":"a8e8","t":"Critical"},{"f":"r1bkBb1r/ppq1p3/2np2pp/1N2n1B1/4P3/8/PPP2PPP/R2QK2R w KQ - 2 13","m":"b5c7","t":"Attack"},{"f":"5rk1/pp2bpp1/1Qn1p2p/3r4/3P4/P3B3/1P1N1PPP/2R2RK1 b - - 0 21","m":"a7b6","t":"Critical"},{"f":"r2q1rk1/pppb1ppp/2n2b2/8/4Q3/3B1N2/PPPP1PPP/R1B1R1K1 b - - 8 12","m":"g7g6","t":"Defend"},{"f":"6rr/pp1kbp2/4b2p/3pPp2/1P1B3N/P7/5PPP/R4RK1 b - - 0 22","m":"e7h4","t":"Attack"}];
+const HT={Defend:"You are under pressure. One precise move holds the position.",Attack:"You have a chance to take over. One move is clearly the best.",Critical:"The position looks equal, but one move is clearly best and the others lose ground."};
+function hubHard(){
+ const sn=HB.hs||(HB.hs=[]);let c=HP.map((_,i)=>i).filter(i=>!sn.includes(i));if(!c.length){HB.hs=[];c=HP.map((_,i)=>i)}
+ const i=c[Math.floor(Math.random()*c.length)],p=HP[i],s=p.f.split(" ")[1];HB.hs.push(i);saveHB();
+ $("mode").value="human";$("side").value=s;SFEN=p.f;newGame();SFEN=null;
+ $("coach").innerHTML=`<p><b>Hard position (${p.t}).</b> ${s==="w"?"White":"Black"} to move. ${HT[p.t]}</p><p>Think, then play on against the computer. Press <b>Help this move</b> to see the best move. When the game ends, the verdict shows a better move for each mistake.</p>`;
+ $("L").scrollIntoView({behavior:"smooth"});
+}
+$("to").onclick=()=>{
+ if(G.game_over())return;
+ const fen=G.fen(),s=G.turn(),cr=$(s==="w"?"lvl2":"lvl").value;
+ $("lvl").value=cr;$("side").value=s;$("mode").value="human";SFEN=fen;newGame();SFEN=null;
+ $("coach").innerHTML=`<p><b>You took over.</b> You play ${s==="w"?"White":"Black"} from this exact position against a computer rated ${cr}.</p>`;
+};
+
 /* shared click handling for helper buttons */
 function act(a,t){
  if(a==="hubdaily")hubStart("daily",shuf(PZ,seeded(td())).slice(0,5));
  else if(a==="hubrush")hubStart("rush",[...shuf(PZ,Math.random),...shuf(PZ,Math.random)]);
  else if(a==="hubspot")hubStart("spot",shuf(PZ,Math.random).slice(0,8));
+ else if(a==="hubhard")hubHard();
  else if(a==="hubtheme")hubStart("theme",PZ.filter(p=>p.th===$("hth").value));
  else if(a==="spot"&&puz){const e=puz.L[puz.i];e.spotted=1;if(t===e.th)puz.sp=(puz.sp||0)+1;puz.note=t===e.th?`Yes! It is a ${e.th} puzzle.`:`It is a ${e.th} puzzle.`;puzLoad()}
  else
@@ -725,7 +745,7 @@ function syncMode(){
  $("lvl").innerHTML=opt(auto?"White: ":"Computer: ");$("lvl2").innerHTML=opt("Black: ");
  $("lvl").value=v1;$("lvl2").value=v2;
  $("side").options[0].text=auto?"View from White":"Play White";$("side").options[1].text=auto?"View from Black":"Play Black";
- ["lvl2","spd","pz"].forEach(i=>$(i).hidden=!auto);
+ ["lvl2","spd","pz","to"].forEach(i=>$(i).hidden=!auto);
  ["live","hb","hm","fb"].forEach(i=>$(i).hidden=auto);
  if(typeof applyOpts==="function"&&$("opts").firstChild)applyOpts();
 }
@@ -794,14 +814,14 @@ function finish(){
 }
 function newGame(){
  gid++;auto=$("mode").value==="auto";syncMode();me=$("side").value;az=me==="b"?Math.PI:0;level=+$("lvl").value;live=$("live").value==="1";
- G.reset();log=[];sel=null;last=null;FX=null;lastC=false;hint=null;hintStep=0;hints=0;HX=null;rv=null;VW=null;VL=null;puz=null;retries=0;savedGame=false;setEval(0);over=false;busy=false;pre=null;
+ G.reset();if(SFEN)G.load(SFEN);START=SFEN;log=[];sel=null;last=null;FX=null;lastC=false;hint=null;hintStep=0;hints=0;HX=null;rv=null;VW=null;VL=null;puz=null;retries=0;savedGame=false;setEval(0);over=false;busy=false;pre=null;
  $("vd").innerHTML="";
  $("coach").innerHTML=`<p>Computer rating: <b>${level}</b> (approximate). Make your first move. Your coach will comment as you play.</p>`;
  if(sf)sf.postMessage("ucinewgame");
  paused=false;$("pz").textContent="Pause";
  if(auto){busy=true;render();$("coach").innerHTML="<p><b>Auto play.</b> Both sides are played by the computer. Use the speed menu for slow motion, and Pause to stop between moves.</p>";autoLoop(gid);return}
  render();
- if(me==="b")cpuMove(null);else{prep();setSt("Your move (White)")}
+ if(G.turn()!==me)cpuMove(null);else{prep();setSt("Your move")}
 }
 
 /* ---------- Verdict ---------- */
