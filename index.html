@@ -19,7 +19,7 @@ select{flex:1;min-width:0}
 button{cursor:pointer;font-weight:700;flex:1 1 auto}
 button.pri{background:var(--acc);border-color:var(--acc);color:#16233a}
 #st{font-weight:700;margin:8px 2px}
-#bd{position:relative;display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);width:100%;aspect-ratio:1;border:6px solid var(--ink);border-radius:12px;overflow:hidden;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#bd{position:relative;display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);width:100%;aspect-ratio:1;border:6px solid var(--bc,var(--ink));border-radius:12px;overflow:hidden;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .sq{position:relative;min-width:0;min-height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:calc(var(--s,40px)*.8);line-height:1}
 .sq.l{background:var(--l)}.sq.d{background:var(--d)}
 .sq[data-r]::before{content:attr(data-r);position:absolute;top:2px;left:3px;font-size:10px;font-weight:700;opacity:.65;line-height:1}
@@ -67,7 +67,7 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#16233a}
  #side{flex:0 0 calc(30% - 10px);min-width:0;max-height:calc(100vh - 100px);overflow-y:auto}
  #side .card:first-child{margin-top:0}
 }
-#v3{width:100%;aspect-ratio:1;border:6px solid var(--ink);border-radius:12px;overflow:hidden;background:linear-gradient(#3a5683,#16233a)}
+#v3{width:100%;aspect-ratio:1;border:6px solid var(--bc,var(--ink));border-radius:12px;overflow:hidden;background:linear-gradient(#3a5683,#16233a)}
 #v3 canvas{display:block;width:100%;height:100%;touch-action:none}
 </style>
 </head>
@@ -77,7 +77,11 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#16233a}
 <h1>Chess Coach</h1>
 <p class="sub">Play the computer. Your coach checks every move and gives a verdict at the end.</p>
 <div class="bar">
+<select id="mode" aria-label="Game mode"><option value="human">You vs Computer</option><option value="auto">Computer vs Computer (auto)</option></select>
+<select id="skin" aria-label="Board skin"><option value="classic">Board: Classic Blue</option><option value="wood">Board: Walnut Wood</option><option value="green">Board: Tournament Green</option><option value="coral">Board: Sunset Coral</option><option value="purple">Board: Royal Purple</option></select>
+<select id="spd" aria-label="Auto play speed" hidden><option value="vs">Very slow motion</option><option value="s" selected>Slow motion</option><option value="n">Normal speed</option><option value="f">Fast</option></select>
 <select id="lvl" aria-label="Computer level"><option value="1">Beginner</option><option value="2" selected>Club player</option><option value="3">Tough</option></select>
+<select id="lvl2" aria-label="Black computer level" hidden></select>
 <select id="side" aria-label="Play as"><option value="w">Play White</option><option value="b">Play Black</option></select>
 <select id="live" aria-label="Coach timing"><option value="1">Coach: every move</option><option value="0">Coach: at the end</option></select>
 <select id="snd" aria-label="Sound"><option value="1">Sound on</option><option value="0">Sound off</option></select>
@@ -86,6 +90,7 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#16233a}
 <button class="pri" id="nw">New game</button>
 <button id="hb">Hint</button>
 <button id="hm">Help this move</button>
+<button id="pz" hidden>Pause</button>
 <button id="tb">3D view</button>
 <button id="fb">Verdict</button>
 <button id="fs">Full screen</button>
@@ -112,7 +117,7 @@ if(typeof Chess==="undefined"){document.body.innerHTML="<p style='padding:20px'>
 const NM={p:"pawn",n:"knight",b:"bishop",r:"rook",q:"queen",k:"king"},GL={p:"♟",n:"♞",b:"♝",r:"♜",q:"♛",k:"♚"};
 const LVL={1:[3,1],2:[8,8],3:[10,20]};
 const G=new Chess();
-let me="w",level=2,live=true,busy=true,over=false,sel=null,last=null,hint=null,hintStep=0,hints=0,log=[],gid=0,pre=null,sf=null,q=Promise.resolve(),FX=null,lastC=false,HX=null;
+let me="w",level=2,live=true,busy=true,over=false,sel=null,last=null,hint=null,hintStep=0,hints=0,log=[],gid=0,pre=null,sf=null,q=Promise.resolve(),FX=null,lastC=false,HX=null,auto=false,paused=false;
 const cl=x=>Math.max(-1000,Math.min(1000,x));
 const setSt=t=>{$("st").textContent=t};
 
@@ -145,6 +150,27 @@ function raw(fen,depth,skill){
 const search=(f,d,k)=>q=q.then(()=>raw(f,d,k));
 const prep=()=>{const f=G.fen();pre={f,p:search(f,10,20)}};
 const uci=(c,s)=>c.move({from:s.slice(0,2),to:s.slice(2,4),promotion:s[4]||"q"});
+
+/* ---------- Board skins ---------- */
+const SKINS={
+ classic:{l:"#e6edf5",d:"#5b82ab",f:"#16233a",css:false},
+ wood:{l:"#f0d9b5",d:"#b58863",f:"#5b3a1e",css:true},
+ green:{l:"#eeeed2",d:"#6f9a4f",f:"#2f4a22",css:true},
+ coral:{l:"#fde8d7",d:"#e07a5f",f:"#7a2e1d",css:true},
+ purple:{l:"#e9e1f5",d:"#8a6fc1",f:"#3b2766",css:true}
+};
+let SK=SKINS.classic;
+const hx2=c=>parseInt(c.slice(1),16),mixHex=(h,t)=>new THREE.Color(h).lerp(new THREE.Color(0xf0a30a),t).getHex();
+function applySkin(id){
+ SK=SKINS[id]||SKINS.classic;
+ [$("bd"),$("v3")].forEach(el=>{
+  if(SK.css){el.style.setProperty("--bc",SK.f);if(el.id==="bd"){el.style.setProperty("--l",SK.l);el.style.setProperty("--d",SK.d)}}
+  else{["--bc","--l","--d"].forEach(v=>el.style.removeProperty(v))}
+ });
+ if(typeof T!=="undefined"&&T&&T.fr)T.fr.material.color.setHex(hx2(SK.f));
+ try{localStorage.setItem("cc-skin",id)}catch(e){}
+ render();
+}
 
 /* ---------- Board ---------- */
 const gp=h=>{const fl=me==="b",f=a=>{const c="abcdefgh".indexOf(a[0]),r=8-a[1];return[fl?7-c:c,fl?7-r:r]},A=f(h.from),B=f(h.to);return[(A[0]+(B[0]-A[0])*h.e)*12.5,(A[1]+(B[1]-A[1])*h.e)*12.5]};
@@ -314,8 +340,8 @@ async function userMove(from,to){
  if(G.game_over()){afterMove();return}
  cpuMove(s2);
 }
-function playMove(mv,done){
- const id=gid,from=mv.slice(0,2),to=mv.slice(2,4),t0=performance.now(),A=700,B=1000;let shown=false;
+function playMove(mv,done,A=700,B=1000){
+ const id=gid,from=mv.slice(0,2),to=mv.slice(2,4),t0=performance.now();let shown=false;
  FX={from,to,e:0};
  const tick=now=>{
   if(id!==gid){FX=null;render();return}
@@ -333,6 +359,62 @@ async function cpuMove(s){
  await new Promise(r=>setTimeout(r,300));if(id!==gid)return;
  setSt(`Computer moves from ${mv.slice(0,2)} to ${mv.slice(2,4)}…`);
  playMove(mv,()=>{last=uci(G,mv);lastC=true;sfx(kindOf(last),"c");afterMove();if(!over)setSt(`${G.in_check()?"Check! ":""}Computer played ${last.san} (from ${last.from} to ${last.to}). Your move.`)});
+}
+/* ---------- Auto play (computer vs computer) ---------- */
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const SPD={vs:[3000,6000,2500],s:[1800,3500,1500],n:[600,1000,400],f:[150,350,100]};
+const LV=["Beginner","Club player","Tough"];
+let cm=[];
+function syncMode(){
+ auto=$("mode").value==="auto";
+ const v1=$("lvl").value||"2",v2=$("lvl2").value||"2";
+ $("lvl").innerHTML=LV.map((n,i)=>`<option value="${i+1}">${auto?"White: ":""}${n}</option>`).join("");
+ $("lvl2").innerHTML=LV.map((n,i)=>`<option value="${i+1}">Black: ${n}</option>`).join("");
+ $("lvl").value=v1;$("lvl2").value=v2;
+ $("side").options[0].text=auto?"View from White":"Play White";$("side").options[1].text=auto?"View from Black":"Play Black";
+ ["lvl2","spd","pz"].forEach(i=>$(i).hidden=!auto);
+ ["live","hb","hm","fb"].forEach(i=>$(i).hidden=auto);
+}
+const evText=sc=>Math.abs(sc)>5000?(sc>0?"White has a forced checkmate.":"Black has a forced checkmate."):Math.abs(sc)<25?"The position is about equal.":`${sc>0?"White":"Black"} is ahead by about ${(Math.abs(sc)/100).toFixed(1)} pawns.`;
+function describe(m,who){
+ let t=`${who} plays <b>${m.san}</b>: ${NM[m.piece]} from ${m.from} to ${m.to}`;
+ if(m.captured)t+=`, capturing a ${NM[m.captured]}`;
+ if(/[kq]/.test(m.flags))t+=", castling";
+ if(m.promotion)t+=`, promoting to a ${NM[m.promotion]}`;
+ if(G.in_checkmate())t+=". Checkmate!";else if(G.in_check())t+=". Check!";
+ return t+(t.endsWith("!")?"":".");
+}
+async function autoLoop(id){
+ cm=[];await sleep(700);
+ while(id===gid&&!G.game_over()){
+  while(paused&&id===gid){setSt("Paused. Press Resume to continue.");await sleep(200)}
+  if(id!==gid)return;
+  const side=G.turn(),who=side==="w"?"White":"Black",[d,k]=LVL[+$(side==="w"?"lvl":"lvl2").value];
+  setSt(`${who} is thinking…`);
+  const r=await search(G.fen(),d,k);if(id!==gid)return;
+  const sp=SPD[$("spd").value],mv=r.mv;
+  setSt(`${who} will move the ${NM[G.get(mv.slice(0,2)).type]} from ${mv.slice(0,2)} to ${mv.slice(2,4)}…`);
+  await new Promise(res=>playMove(mv,res,sp[0],sp[1]));if(id!==gid)return;
+  const m=uci(G,mv);last=m;lastC=true;sfx(kindOf(m),side==="w"?"u":"c");render();
+  cm.unshift(`${describe(m,who)} ${evText(side==="w"?r.sc:-r.sc)}`);cm=cm.slice(0,4);
+  $("coach").innerHTML=`<p><b>Auto play · move ${Math.ceil(G.history().length/2)}</b></p><ul>${cm.map(x=>`<li>${x}</li>`).join("")}</ul>`;
+  setSt(`${who} played ${m.san}.`);
+  await sleep(sp[2]);
+ }
+ if(id===gid)autoEnd();
+}
+function autoEnd(){
+ over=true;busy=false;
+ const mate=G.in_checkmate(),win=G.turn()==="w"?"Black":"White";
+ const res=mate?`${win} wins by checkmate!`:G.in_stalemate()?"Draw by stalemate.":G.in_threefold_repetition()?"Draw by repetition.":G.insufficient_material()?"Draw: not enough pieces to checkmate.":"Draw by the 50-move rule.";
+ setSt(res);setTimeout(()=>sfx(mate?"win":"draw"),300);
+ const H=G.history({verbose:true}),st={w:{m:0,c:0,k:0},b:{m:0,c:0,k:0}};
+ H.forEach(m=>{const x=st[m.color];x.m++;if(m.captured)x.c++;if(/\+|#/.test(m.san))x.k++});
+ const bal=mat(G,"w"),balT=bal===0?"Material is level.":`${bal>0?"White":"Black"} finished ${Math.abs(bal)} points ahead in material.`;
+ $("vd").innerHTML=`<div class="card"><h2>Game summary</h2><p><b>${res}</b></p><p>${H.length} moves in total (${Math.ceil(H.length/2)} full moves). ${balT}</p>
+<ul><li>White: ${st.w.m} moves, ${st.w.c} captures, ${st.w.k} checks.</li><li>Black: ${st.b.m} moves, ${st.b.c} captures, ${st.b.k} checks.</li></ul>
+<p>Press <b>New game</b> to watch another one. Try different levels for White and Black to see how strength changes the result.</p></div>`;
+ $("vd").scrollIntoView({behavior:"smooth"});
 }
 function afterMove(){
  hint=null;hintStep=0;HX=null;busy=false;render();
@@ -354,11 +436,13 @@ function finish(){
  over=true;busy=false;gid++;HX=null;render();setSt("Game ended");showVerdict();
 }
 function newGame(){
- gid++;me=$("side").value;az=me==="b"?Math.PI:0;level=+$("lvl").value;live=$("live").value==="1";
+ gid++;auto=$("mode").value==="auto";syncMode();me=$("side").value;az=me==="b"?Math.PI:0;level=+$("lvl").value;live=$("live").value==="1";
  G.reset();log=[];sel=null;last=null;FX=null;lastC=false;hint=null;hintStep=0;hints=0;HX=null;over=false;busy=false;pre=null;
  $("vd").innerHTML="";
  $("coach").innerHTML="<p>Make your first move. Your coach will comment as you play.</p>";
  if(sf)sf.postMessage("ucinewgame");
+ paused=false;$("pz").textContent="Pause";
+ if(auto){busy=true;render();$("coach").innerHTML="<p><b>Auto play.</b> Both sides are played by the computer. Use the speed menu for slow motion, and Pause to stop between moves.</p>";autoLoop(gid);return}
  render();
  if(me==="b")cpuMove(null);else{prep();setSt("Your move (White)")}
 }
@@ -370,7 +454,7 @@ function snapG(fen,arrs,id,label){
  arrs.forEach(([f,t,col],j)=>{s+=`<marker id="m${id}${j}" markerWidth="3.5" markerHeight="3.5" refX="0" refY="1.75" orient="auto"><path d="M0,0L3.5,1.75L0,3.5z" fill="${col}"/></marker>`});
  s+="</defs>";
  const bd=new Chess(fen).board();
- for(let r=0;r<8;r++)for(let c=0;c<8;c++)s+=`<rect x="${(fl?7-c:c)*10}" y="${(fl?7-r:r)*10}" width="10" height="10" fill="${(r+c)%2?"#5b82ab":"#e6edf5"}"/>`;
+ for(let r=0;r<8;r++)for(let c=0;c<8;c++)s+=`<rect x="${(fl?7-c:c)*10}" y="${(fl?7-r:r)*10}" width="10" height="10" fill="${(r+c)%2?SK.d:SK.l}"/>`;
  arrs.forEach(([f,t,col])=>[f,t].forEach(a=>{const[x,y]=xy(a);s+=`<rect x="${x-5}" y="${y-5}" width="10" height="10" fill="${col}" opacity=".5"/>`}));
  for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=bd[r][c];if(!p)continue;const[x,y]=xy("abcdefgh"[c]+(8-r));s+=`<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central" font-size="8.4" class="${p.color==="w"?"sw":"sb"}">${GL[p.type]}\uFE0E</text>`}
  arrs.forEach(([f,t,col],j)=>{const a=xy(f),z=xy(t),d=Math.hypot(z[0]-a[0],z[1]-a[1])||1,u=[(z[0]-a[0])/d,(z[1]-a[1])/d];s+=`<line x1="${a[0]}" y1="${a[1]}" x2="${z[0]-u[0]*4.9}" y2="${z[1]-u[1]*4.9}" stroke="${col}" stroke-width="1.4" stroke-linecap="round" marker-end="url(#m${id}${j})"/>`});
@@ -440,7 +524,7 @@ function init3(){
   const m=new THREE.Mesh(new THREE.BoxGeometry(1,.1,1),new THREE.MeshLambertMaterial({color:0xffffff}));
   m.position.set(c-3.5,-.05,r-3.5);m.userData={sq:"abcdefgh"[c]+(8-r),dark:(r+c)%2===1};S.add(m);sqs.push(m)}
  const pg=new THREE.Group(),dg=new THREE.Group();S.add(pg,dg);
- T={R,S,C,sqs,pg,dg,ray:new THREE.Raycaster(),
+ T={R,S,C,sqs,pg,dg,fr,ray:new THREE.Raycaster(),
   mw:new THREE.MeshLambertMaterial({color:0xf3efe4}),mb:new THREE.MeshLambertMaterial({color:0x1f2a44}),
   gw:new THREE.MeshLambertMaterial({color:0xf3efe4,emissive:0x1e9e60,transparent:true,opacity:.8}),gb:new THREE.MeshLambertMaterial({color:0x2a3a60,emissive:0x1e9e60,transparent:true,opacity:.8}),
   dm:new THREE.MeshBasicMaterial({color:0x16233a,transparent:true,opacity:.45}),
@@ -449,10 +533,11 @@ function init3(){
 }
 function draw3(){
  if(!T||!RS)return;
- const{b,hl,tg,fx,hx}=RS,w=$("v3").clientWidth;
+ const{b,hl,tg,fx,hx}=RS,w=$("v3").clientWidth,SD=hx2(SK.d),SL=hx2(SK.l);
+ if(T.fr)T.fr.material.color.setHex(hx2(SK.f));
  if(T.w!==w){T.R.setSize(w,w,false);T.w=w}
  T.sqs.forEach(m=>{const k=hl[m.userData.sq]||"",d=m.userData.dark;
-  m.material.color.setHex(/ ck/.test(k)?0xd64545:/ hn/.test(k)?0x2e9e6b:/ sel/.test(k)?0xf0a30a:/ (ct|mt)/.test(k)?0xffd400:/ (cf|mf)/.test(k)?0xf2b705:/ lm/.test(k)?(d?0xa8924f:0xe8d9a0):d?0x5b82ab:0xe6edf5)});
+  m.material.color.setHex(/ ck/.test(k)?0xd64545:/ hn/.test(k)?0x2e9e6b:/ sel/.test(k)?0xf0a30a:/ (ct|mt)/.test(k)?0xffd400:/ (cf|mf)/.test(k)?0xf2b705:/ lm/.test(k)?mixHex(d?SD:SL,.45):d?SD:SL)});
  [T.pg,T.dg].forEach(g=>{while(g.children.length)g.remove(g.children[0])});
  for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=b[r][c];if(!p||(fx&&fx.from==="abcdefgh"[c]+(8-r)))continue;
   const g=mk(p.type,p.color==="w","abcdefgh"[c]+(8-r));g.position.set(c-3.5,0,r-3.5);T.pg.add(g)}
@@ -500,8 +585,12 @@ const FSb=$("fs");
 if(!document.documentElement.requestFullscreen)FSb.hidden=true;
 FSb.onclick=()=>{try{document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}catch(e){}};
 document.addEventListener("fullscreenchange",()=>{FSb.textContent=document.fullscreenElement?"Exit full screen":"Full screen";render()});
-$("nw").onclick=newGame;$("hm").onclick=doHelp;$("hb").onclick=doHint;$("fb").onclick=finish;
-render();
+$("nw").onclick=newGame;$("mode").onchange=newGame;
+$("skin").onchange=()=>applySkin($("skin").value);
+$("pz").onclick=()=>{paused=!paused;$("pz").textContent=paused?"Resume":"Pause";if(!paused&&!over)setSt("Continuing…")};
+try{const sv=localStorage.getItem("cc-skin");if(sv&&SKINS[sv]){$("skin").value=sv;applySkin(sv)}}catch(e){}
+$("hm").onclick=doHelp;$("hb").onclick=doHint;$("fb").onclick=finish;
+syncMode();render();
 ready.then(newGame);
 </script>
 </body>
