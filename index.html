@@ -32,6 +32,7 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#16233a}
 .sq.mf{box-shadow:inset 0 0 0 100px rgba(255,214,0,.75),inset 0 0 0 4px #e08a00}
 .sq.mt{box-shadow:inset 0 0 0 100px rgba(255,214,0,.35),inset 0 0 0 4px #e08a00}
 .fly{position:absolute;width:12.5%;height:12.5%;display:flex;align-items:center;justify-content:center;font-size:calc(var(--s,40px)*.8);line-height:1;z-index:5;pointer-events:none;filter:drop-shadow(0 4px 4px rgba(0,0,0,.4))}
+.fly.ghost{opacity:.85;filter:drop-shadow(0 0 8px #2e9e6b) drop-shadow(0 0 3px #2e9e6b)}
 .snap{display:block;width:min(100%,300px);border:3px solid var(--ink);border-radius:8px;margin:6px 0}
 .sw{fill:#fff;stroke:#16233a;stroke-width:.5;paint-order:stroke fill}.sb{fill:#16233a}
 .rv{border-top:1px solid rgba(91,130,171,.3);padding:10px 0}.lg{font-size:.9rem}
@@ -84,6 +85,7 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#16233a}
 <div class="bar">
 <button class="pri" id="nw">New game</button>
 <button id="hb">Hint</button>
+<button id="hm">Help this move</button>
 <button id="tb">3D view</button>
 <button id="fb">Verdict</button>
 <button id="fs">Full screen</button>
@@ -110,7 +112,7 @@ if(typeof Chess==="undefined"){document.body.innerHTML="<p style='padding:20px'>
 const NM={p:"pawn",n:"knight",b:"bishop",r:"rook",q:"queen",k:"king"},GL={p:"♟",n:"♞",b:"♝",r:"♜",q:"♛",k:"♚"};
 const LVL={1:[3,1],2:[8,8],3:[10,20]};
 const G=new Chess();
-let me="w",level=2,live=true,busy=true,over=false,sel=null,last=null,hint=null,hintStep=0,hints=0,log=[],gid=0,pre=null,sf=null,q=Promise.resolve(),FX=null,lastC=false;
+let me="w",level=2,live=true,busy=true,over=false,sel=null,last=null,hint=null,hintStep=0,hints=0,log=[],gid=0,pre=null,sf=null,q=Promise.resolve(),FX=null,lastC=false,HX=null;
 const cl=x=>Math.max(-1000,Math.min(1000,x));
 const setSt=t=>{$("st").textContent=t};
 
@@ -145,6 +147,33 @@ const prep=()=>{const f=G.fen();pre={f,p:search(f,10,20)}};
 const uci=(c,s)=>c.move({from:s.slice(0,2),to:s.slice(2,4),promotion:s[4]||"q"});
 
 /* ---------- Board ---------- */
+const gp=h=>{const fl=me==="b",f=a=>{const c="abcdefgh".indexOf(a[0]),r=8-a[1];return[fl?7-c:c,fl?7-r:r]},A=f(h.from),B=f(h.to);return[(A[0]+(B[0]-A[0])*h.e)*12.5,(A[1]+(B[1]-A[1])*h.e)*12.5]};
+function setGhost(){
+ if(!HX)return;
+ const g=$("gh");if(g&&!v3){const q=gp(HX);g.style.left=q[0]+"%";g.style.top=q[1]+"%"}
+ if(v3&&RS){RS.hx=HX;draw3()}
+}
+function runHelp(){
+ const h=HX,id=gid,t0=performance.now(),P=900,M=2600,E=1000,C=P+M+E,N=3;
+ const tick=now=>{
+  if(id!==gid||HX!==h)return;
+  const t=now-t0;
+  if(t>=C*N){h.done=true;render();return}
+  const c=t%C,u=Math.max(0,Math.min(1,(c-P)/M));
+  h.e=c<P?0:c<P+M?u*u*(3-2*u):1;
+  setGhost();requestAnimationFrame(tick)};
+ requestAnimationFrame(tick);
+}
+async function doHelp(){
+ if(busy||over||G.turn()!==me||!pre)return;
+ const id=gid;if(!HX)hints++;
+ HX=null;setSt("Coach is thinking…");
+ const s=await pre.p;if(id!==gid||busy)return;
+ const b=uci(new Chess(G.fen()),s.mv);
+ HX={from:b.from,to:b.to,e:0,done:false};sel=null;hint=null;hintStep=0;
+ $("coach").innerHTML=`<p><b>Help for this move:</b> watch the glowing ${NM[b.piece]} slide from ${b.from} to ${b.to} (${b.san})${b.captured?`. It captures a ${NM[b.captured]}`:""}. Nothing is moved for you. Play it yourself, or choose another move.</p>`;
+ setSt("Your move");render();runHelp();
+}
 function render(){
  const bd=$("bd"),fl=me==="b",b=G.board(),lg=sel?G.moves({square:sel,verbose:true}):[];
  let ck=null;
@@ -156,6 +185,7 @@ function render(){
   if(last){if(sq===last.from)k+=lastC?" cf":" lm";if(sq===last.to)k+=lastC?" ct":" lm"}
   if(sq===sel)k+=" sel";
   if(hint&&((hintStep>0&&sq===hint.from)||(hintStep>1&&sq===hint.to)))k+=" hn";
+  if(HX&&(sq===HX.from||sq===HX.to))k+=" hn";
   if(ck&&ck[0]===r&&ck[1]===c)k+=" ck";
   if(FX){if(sq===FX.from)k+=" mf";if(sq===FX.to)k+=" mt"}
   hl[sq]=k;if(t)tg.push([sq,!!t.captured]);
@@ -163,12 +193,13 @@ function render(){
  }
  if(FX){const p=G.get(FX.from),f=a=>{const c="abcdefgh".indexOf(a[0]),r=8-a[1];return[fl?7-c:c,fl?7-r:r]},A=f(FX.from),B=f(FX.to);
   h+=`<span class="fly ${p.color==="w"?"pw":"pb"}" style="left:${(A[0]+(B[0]-A[0])*FX.e)*12.5}%;top:${(A[1]+(B[1]-A[1])*FX.e)*12.5}%">${GL[p.type]}\uFE0E</span>`}
+ if(HX&&!HX.done){const p=G.get(HX.from),g=gp(HX);h+=`<span id="gh" class="fly ghost ${p.color==="w"?"pw":"pb"}" style="left:${g[0]}%;top:${g[1]}%">${GL[p.type]}\uFE0E</span>`}
  bd.innerHTML=h;bd.style.setProperty("--s",bd.clientWidth/8+"px");
  const H=G.history(),gd=j=>{const e=log.find(x=>x.ply===j);return e&&(live||over)?`<i class="gd c-${e.gc}" title="${e.gn}"></i>`:""};
  let s="";
  for(let i=0;i<H.length;i+=2)s+=`<tr><td class="n">${i/2+1}</td>${[i,i+1].map(j=>H[j]?`<td>${H[j]}${gd(j)}</td>`:"<td></td>").join("")}</tr>`;
  $("mv").innerHTML=s?`<table>${s}</table>`:"Moves will appear here.";$("mv").scrollTop=1e5;
- RS={b,hl,tg,fx:FX};if(v3)draw3();
+ RS={b,hl,tg,fx:FX,hx:HX};if(v3)draw3();
 }
 $("bd").onclick=e=>{const s=e.target.closest(".sq");if(s)tap(s.dataset.sq)};
 function tap(sq){
@@ -231,15 +262,42 @@ function explain(m,bm,rp,s1,e2,ply){
  const why=s1>5000?" (checkmate!)":bm.captured?` (wins a ${NM[bm.captured]})`:"";
  return t+`Better was ${bm.san}${why}.`;
 }
+const VAL={p:1,n:3,b:3,r:5,q:9};
+const mat=(c,col)=>{let t=0;for(const row of c.board())for(const p of row)if(p&&p.type!=="k")t+=(p.color===col?1:-1)*VAL[p.type];return t};
+function sideFx(fb,fa,m,bm,rp,s1,e2,loss,ply){
+ const fx=[],A=new Chess(fa);
+ if(s1>5000)fx.push("You missed a forced checkmate. The game could have ended right here.");
+ else if(bm.captured&&loss>100)fx.push(`You missed a chance to win a ${NM[bm.captured]}.`);
+ if(rp){
+  A.move({from:rp.from,to:rp.to,promotion:rp.promotion||"q"});
+  if(e2>5000)fx.push(`The computer can checkmate you with ${rp.san}. The game would be over.`);
+  else{
+   if(rp.captured){
+    const rec=A.moves({verbose:true}).some(x=>x.to===rp.to&&x.captured),self=rp.to===m.to;
+    if(!rec)fx.push(`${rp.san} wins your ${NM[rp.captured]}${self?" (the piece you just moved)":""} for free. Nothing can take back.`);
+    else if(VAL[rp.captured]>VAL[rp.piece])fx.push(`${rp.san} wins your ${NM[rp.captured]} for a ${NM[rp.piece]}. You come out behind in the trade.`);
+   }
+   if(/\+/.test(rp.san))fx.push(`The computer replies with check (${rp.san}) and takes the initiative.`);
+   const sw=mat(A,me)-mat(new Chess(fb),me);
+   if(sw<=-2)fx.push(`Material swing: after the computer’s reply you are ${-sw} points down (pawn 1, knight/bishop 3, rook 5, queen 9). Being behind means every trade now favours the computer and endgames get harder.`);
+  }
+ }
+ const own=x=>(x.split(" ")[2].match(me==="w"?/[KQ]/g:/[kq]/g)||[]).length;
+ if(own(fa)<own(fb)&&!/[kq]/.test(m.flags))fx.push(m.piece==="k"?"Your king moved, so you can no longer castle. It stays exposed in the centre.":"You lost the right to castle on one side.");
+ if(m.piece==="q"&&ply<16)fx.push("Bringing the queen out early lets the computer attack it and gain free moves.");
+ if(loss>40)fx.push(`The engine rates your position about ${(Math.min(loss,900)/100).toFixed(1)} pawns worse than if you had played ${bm.san}.`);
+ if(e2<=5000&&cl(e2)>=150)fx.push(`The computer is now clearly better (about +${(cl(e2)/100).toFixed(1)} pawns).`);
+ if(!fx.length)fx.push("No direct loss, but you gave up a better plan and the position slipped a little.");
+ return fx}
 const gradeOf=l=>l<=10?["Best","b"]:l<=40?["Good","g"]:l<=100?["Inaccuracy","i"]:l<=250?["Mistake","m"]:["Blunder","x"];
 function showCoach(e){
- $("coach").innerHTML=live?`<span class="chip c-${e.gc}">${e.gn}</span> <b>${e.no}${me==="w"?".":"…"} ${e.san}</b><p>${e.text}</p>`:"<p>Move saved. The full review comes at the end.</p>";
+ $("coach").innerHTML=live?`<span class="chip c-${e.gc}">${e.gn}</span> <b>${e.no}${me==="w"?".":"…"} ${e.san}</b><p>${e.text}</p>${e.gc==="b"||e.gc==="g"?"":`<p><b>Side effects:</b></p><ul>${e.fx.slice(0,3).map(x=>`<li>${x}</li>`).join("")}</ul>`}`:"<p>Move saved. The full review comes at the end.</p>";
 }
 $("live").onchange=()=>{live=$("live").value==="1"};
 
 /* ---------- Game flow ---------- */
 async function userMove(from,to){
- const id=gid;busy=true;hint=null;hintStep=0;setSt("Coach is checking your move…");
+ const id=gid;busy=true;hint=null;hintStep=0;HX=null;setSt("Coach is checking your move…");
  const fb=G.fen(),ply=G.history().length,s1=await pre.p;if(id!==gid)return;
  const m=G.move({from,to,promotion:"q"});last=m;lastC=false;render();sfx(kindOf(m),"u");
  let e2=0,s2=null;
@@ -250,7 +308,8 @@ async function userMove(from,to){
  const rp=s2?uci(new Chess(G.fen()),s2.mv):null;
  const e={ply,no:Math.floor(ply/2)+1,san:m.san,gn,gc,loss,best:bm.san,fen:fb,mf:from,mt:to,bf:s1.mv.slice(0,2),bt:s1.mv.slice(2,4),
   dev:(m.piece==="n"||m.piece==="b")&&m.from[1]===(me==="w"?"1":"8")&&ply<30,castle:/[kq]/.test(m.flags),
-  text:explain(m,bm,rp,s1.sc,e2,ply)};
+  text:explain(m,bm,rp,s1.sc,e2,ply),
+  fa:G.fen(),rf:rp&&rp.from,rt:rp&&rp.to,rs:rp&&rp.san,fx:sideFx(fb,G.fen(),m,bm,rp,s1.sc,e2,loss,ply)};
  log.push(e);showCoach(e);
  if(G.game_over()){afterMove();return}
  cpuMove(s2);
@@ -276,7 +335,7 @@ async function cpuMove(s){
  playMove(mv,()=>{last=uci(G,mv);lastC=true;sfx(kindOf(last),"c");afterMove();if(!over)setSt(`${G.in_check()?"Check! ":""}Computer played ${last.san} (from ${last.from} to ${last.to}). Your move.`)});
 }
 function afterMove(){
- hint=null;hintStep=0;busy=false;render();
+ hint=null;hintStep=0;HX=null;busy=false;render();
  if(G.game_over()){over=true;setSt(G.in_checkmate()?"Checkmate!":"Game over: draw");setTimeout(()=>sfx(G.in_checkmate()?(G.turn()===me?"lose":"win"):"draw"),400);showVerdict();return}
  prep();setSt(G.in_check()?"Check! Your move.":"Your move");
 }
@@ -292,11 +351,11 @@ async function doHint(){
 function finish(){
  if(!log.length){$("coach").innerHTML="<p>Play a few moves first, then ask for the verdict.</p>";return}
  if(over)return;
- over=true;busy=false;gid++;render();setSt("Game ended");showVerdict();
+ over=true;busy=false;gid++;HX=null;render();setSt("Game ended");showVerdict();
 }
 function newGame(){
  gid++;me=$("side").value;az=me==="b"?Math.PI:0;level=+$("lvl").value;live=$("live").value==="1";
- G.reset();log=[];sel=null;last=null;FX=null;lastC=false;hint=null;hintStep=0;hints=0;over=false;busy=false;pre=null;
+ G.reset();log=[];sel=null;last=null;FX=null;lastC=false;hint=null;hintStep=0;hints=0;HX=null;over=false;busy=false;pre=null;
  $("vd").innerHTML="";
  $("coach").innerHTML="<p>Make your first move. Your coach will comment as you play.</p>";
  if(sf)sf.postMessage("ucinewgame");
@@ -305,17 +364,19 @@ function newGame(){
 }
 
 /* ---------- Verdict ---------- */
-function snap(e,i){
+function snapG(fen,arrs,id,label){
  const fl=me==="b",xy=a=>{const c="abcdefgh".indexOf(a[0]),r=8-a[1];return[(fl?7-c:c)*10+5,(fl?7-r:r)*10+5]};
- let s=`<svg class="snap" viewBox="0 0 80 80" role="img" aria-label="Move ${e.san}. Red arrow is your move, green arrow is the better move."><defs>`;
- [["r","#d64545"],["g","#1f9d5c"]].forEach(([k,c])=>{s+=`<marker id="m${k}${i}" markerWidth="3.5" markerHeight="3.5" refX="0" refY="1.75" orient="auto"><path d="M0,0L3.5,1.75L0,3.5z" fill="${c}"/></marker>`});
+ let s=`<svg class="snap" viewBox="0 0 80 80" role="img" aria-label="${label}"><defs>`;
+ arrs.forEach(([f,t,col],j)=>{s+=`<marker id="m${id}${j}" markerWidth="3.5" markerHeight="3.5" refX="0" refY="1.75" orient="auto"><path d="M0,0L3.5,1.75L0,3.5z" fill="${col}"/></marker>`});
  s+="</defs>";
- const bd=new Chess(e.fen).board();
+ const bd=new Chess(fen).board();
  for(let r=0;r<8;r++)for(let c=0;c<8;c++)s+=`<rect x="${(fl?7-c:c)*10}" y="${(fl?7-r:r)*10}" width="10" height="10" fill="${(r+c)%2?"#5b82ab":"#e6edf5"}"/>`;
- [[e.mf,e.mt,"#d64545"],[e.bf,e.bt,"#1f9d5c"]].forEach(([f,t,col])=>[f,t].forEach(a=>{const[x,y]=xy(a);s+=`<rect x="${x-5}" y="${y-5}" width="10" height="10" fill="${col}" opacity=".5"/>`}));
+ arrs.forEach(([f,t,col])=>[f,t].forEach(a=>{const[x,y]=xy(a);s+=`<rect x="${x-5}" y="${y-5}" width="10" height="10" fill="${col}" opacity=".5"/>`}));
  for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=bd[r][c];if(!p)continue;const[x,y]=xy("abcdefgh"[c]+(8-r));s+=`<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central" font-size="8.4" class="${p.color==="w"?"sw":"sb"}">${GL[p.type]}\uFE0E</text>`}
- [[e.mf,e.mt,"r","#d64545"],[e.bf,e.bt,"g","#1f9d5c"]].forEach(([f,t,k,col])=>{const a=xy(f),z=xy(t),d=Math.hypot(z[0]-a[0],z[1]-a[1])||1,u=[(z[0]-a[0])/d,(z[1]-a[1])/d];s+=`<line x1="${a[0]}" y1="${a[1]}" x2="${z[0]-u[0]*4.9}" y2="${z[1]-u[1]*4.9}" stroke="${col}" stroke-width="1.4" stroke-linecap="round" marker-end="url(#m${k}${i})"/>`});
+ arrs.forEach(([f,t,col],j)=>{const a=xy(f),z=xy(t),d=Math.hypot(z[0]-a[0],z[1]-a[1])||1,u=[(z[0]-a[0])/d,(z[1]-a[1])/d];s+=`<line x1="${a[0]}" y1="${a[1]}" x2="${z[0]-u[0]*4.9}" y2="${z[1]-u[1]*4.9}" stroke="${col}" stroke-width="1.4" stroke-linecap="round" marker-end="url(#m${id}${j})"/>`});
  return s+"</svg>"}
+const snap=(e,i)=>snapG(e.fen,[[e.mf,e.mt,"#d64545"],[e.bf,e.bt,"#1f9d5c"]],"a"+i,`Move ${e.san}. Red arrow is your move, green arrow is the better move.`);
+const snap2=(e,i)=>e.rf?snapG(e.fa,[[e.rf,e.rt,"#d0661f"]],"b"+i,`After ${e.san} the computer plays ${e.rs}.`):"";
 function showVerdict(){
  const n=log.length,c={b:0,g:0,i:0,m:0,x:0};log.forEach(e=>c[e.gc]++);
  const avg=n?log.reduce((s,e)=>s+Math.min(e.loss,500),0)/n:0,acc=Math.round(100*Math.exp(-avg/120));
@@ -335,14 +396,14 @@ function showVerdict(){
  plan.push("Replay this level until you win twice, then go one level up.");
  plan.push("Look at each Mistake or Blunder below and find the better move on the board.");
  const band=n<5?"too few moves for a fair rating":acc>=85&&!c.x?"Strong":acc>=70?"Solid":acc>=50?"Improving":"Building basics";
- const rev=log.filter(e=>e.gc!=="b"&&e.gc!=="g").sort((a,b)=>b.loss-a.loss).slice(0,10).sort((a,b)=>log.indexOf(a)-log.indexOf(b)).map((e,i)=>`<div class="rv"><span class="chip c-${e.gc}">${e.gn}</span> <b>${e.no}${me==="w"?".":"…"} ${e.san}</b>${snap(e,i)}<div class="lg"><span style="color:#d64545">&#9632;</span> Your move: ${e.san} &nbsp; <span style="color:#1f9d5c">&#9632;</span> Better: <b>${e.best}</b></div><p>${e.text}</p></div>`).join("");
+ const rev=log.filter(e=>e.gc!=="b"&&e.gc!=="g").sort((a,b)=>b.loss-a.loss).slice(0,10).sort((a,b)=>log.indexOf(a)-log.indexOf(b)).map((e,i)=>`<div class="rv"><span class="chip c-${e.gc}">${e.gn}</span> <b>${e.no}${me==="w"?".":"…"} ${e.san}</b>${snap(e,i)}<div class="lg"><span style="color:#d64545">&#9632;</span> Your move: ${e.san} &nbsp; <span style="color:#1f9d5c">&#9632;</span> Better: <b>${e.best}</b></div><p>${e.text}</p><b>Side effects of this move</b><ul>${e.fx.map(x=>`<li>${x}</li>`).join("")}</ul>${e.rf?`${snap2(e,i)}<div class="lg"><span style="color:#d0661f">&#9632;</span> After your move, the computer can play: <b>${e.rs}</b></div>`:""}</div>`).join("");
  $("vd").innerHTML=`<div class="card"><h2>Coach’s verdict</h2><p>${res}</p>
 <p><b>${acc}%</b> accuracy. Level: <b>${band}</b>.</p>
 <p>Best ${c.b}, Good ${c.g}, Inaccuracies ${c.i}, Mistakes ${c.m}, Blunders ${c.x}.</p>
 <b>What went well</b><ul>${good.map(x=>`<li>${x}</li>`).join("")}</ul>
 <b>Work on</b><ul>${fix.map(x=>`<li>${x}</li>`).join("")}</ul>
 <b>Do this next to improve faster</b><ol>${plan.slice(0,3).map(x=>`<li>${x}</li>`).join("")}</ol>
-${rev?`<b>Moves to review</b><p>Position before your move. Red arrow: what you played. Green arrow: the better move.</p>${rev}`:""}</div>`;
+${rev?`<b>Moves to review</b><p>First board: position before your move. Red arrow: what you played. Green arrow: the better move. Second board: what the computer can do after your move (orange arrow), with the side effects listed above it.</p>${rev}`:""}</div>`;
  $("vd").scrollIntoView({behavior:"smooth"});
 }
 
@@ -359,8 +420,8 @@ const PF={
 const GEO={},BX={};
 const lathe=t=>GEO[t]||(GEO[t]=new THREE.LatheGeometry(PF[t].map(a=>new THREE.Vector2(a[0],a[1])),20));
 const bx=(a,b,c)=>BX[[a,b,c]]||(BX[[a,b,c]]=new THREE.BoxGeometry(a,b,c));
-function mk(t,w,sq){
- const g=new THREE.Group(),M=w?T.mw:T.mb,f=w?-1:1;
+function mk(t,w,sq,gh){
+ const g=new THREE.Group(),M=gh?(w?T.gw:T.gb):w?T.mw:T.mb,f=w?-1:1;
  const add=(geo,x,y,z,rx)=>{const m=new THREE.Mesh(geo,M);m.position.set(x,y,z);if(rx)m.rotation.x=rx;m.userData.sq=sq;g.add(m)};
  add(lathe(t),0,0,0);
  if(t==="k"){add(bx(.12,.4,.12),0,1.24,0);add(bx(.34,.11,.12),0,1.3,0)}
@@ -381,13 +442,14 @@ function init3(){
  const pg=new THREE.Group(),dg=new THREE.Group();S.add(pg,dg);
  T={R,S,C,sqs,pg,dg,ray:new THREE.Raycaster(),
   mw:new THREE.MeshLambertMaterial({color:0xf3efe4}),mb:new THREE.MeshLambertMaterial({color:0x1f2a44}),
+  gw:new THREE.MeshLambertMaterial({color:0xf3efe4,emissive:0x1e9e60,transparent:true,opacity:.8}),gb:new THREE.MeshLambertMaterial({color:0x2a3a60,emissive:0x1e9e60,transparent:true,opacity:.8}),
   dm:new THREE.MeshBasicMaterial({color:0x16233a,transparent:true,opacity:.45}),
   ball:new THREE.SphereGeometry(.1,12,10),dot:new THREE.CylinderGeometry(.14,.14,.04,16),ring:new THREE.TorusGeometry(.4,.05,8,28)};
  gest(R.domElement);
 }
 function draw3(){
  if(!T||!RS)return;
- const{b,hl,tg,fx}=RS,w=$("v3").clientWidth;
+ const{b,hl,tg,fx,hx}=RS,w=$("v3").clientWidth;
  if(T.w!==w){T.R.setSize(w,w,false);T.w=w}
  T.sqs.forEach(m=>{const k=hl[m.userData.sq]||"",d=m.userData.dark;
   m.material.color.setHex(/ ck/.test(k)?0xd64545:/ hn/.test(k)?0x2e9e6b:/ sel/.test(k)?0xf0a30a:/ (ct|mt)/.test(k)?0xffd400:/ (cf|mf)/.test(k)?0xf2b705:/ lm/.test(k)?(d?0xa8924f:0xe8d9a0):d?0x5b82ab:0xe6edf5)});
@@ -396,6 +458,8 @@ function draw3(){
   const g=mk(p.type,p.color==="w","abcdefgh"[c]+(8-r));g.position.set(c-3.5,0,r-3.5);T.pg.add(g)}
  if(fx){const fc="abcdefgh".indexOf(fx.from[0]),fr=8-fx.from[1],tc="abcdefgh".indexOf(fx.to[0]),tr=8-fx.to[1],p=b[fr][fc],g=mk(p.type,p.color==="w",fx.from);
   g.position.set(fc-3.5+(tc-fc)*fx.e,Math.sin(Math.PI*fx.e)*.9,fr-3.5+(tr-fr)*fx.e);T.pg.add(g)}
+ if(hx&&!hx.done){const fc="abcdefgh".indexOf(hx.from[0]),fr=8-hx.from[1],tc="abcdefgh".indexOf(hx.to[0]),tr=8-hx.to[1],p=b[fr][fc];
+  if(p){const g=mk(p.type,p.color==="w",hx.from,true);g.position.set(fc-3.5+(tc-fc)*hx.e,Math.sin(Math.PI*hx.e)*.45+.05,fr-3.5+(tr-fr)*hx.e);g.scale.set(1.08,1.08,1.08);T.pg.add(g)}}
  tg.forEach(([sq,cap])=>{const m=new THREE.Mesh(cap?T.ring:T.dot,T.dm);
   m.position.set("abcdefgh".indexOf(sq[0])-3.5,cap?.06:.04,8-sq[1]-3.5);if(cap)m.rotation.x=Math.PI/2;T.dg.add(m)});
  const C=T.C;
@@ -436,7 +500,7 @@ const FSb=$("fs");
 if(!document.documentElement.requestFullscreen)FSb.hidden=true;
 FSb.onclick=()=>{try{document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}catch(e){}};
 document.addEventListener("fullscreenchange",()=>{FSb.textContent=document.fullscreenElement?"Exit full screen":"Full screen";render()});
-$("nw").onclick=newGame;$("hb").onclick=doHint;$("fb").onclick=finish;
+$("nw").onclick=newGame;$("hm").onclick=doHelp;$("hb").onclick=doHint;$("fb").onclick=finish;
 render();
 ready.then(newGame);
 </script>
