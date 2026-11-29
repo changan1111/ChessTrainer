@@ -132,6 +132,7 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#16233a}
 <div id="side">
 <div class="card" id="coach"><p>Pick a level and press New game. Tap a piece, then tap where it should go.</p></div>
 <div class="card" id="ck" hidden></div>
+<div class="card" id="hub"></div>
 <div class="card" id="pgc" hidden></div>
 <div class="card"><b>All moves</b><div id="mv">Moves will appear here.</div></div>
 <div id="vd"></div>
@@ -260,7 +261,7 @@ function showEval(){
 }
 
 /* 2. Threat highlights */
-const thrOn=g=>on.thr&&!auto&&g.turn()===me&&(puz?!puz.busy&&!puz.done:!busy&&!over&&!rv);
+const thrOn=g=>on.thr&&!auto&&g.turn()===me&&(puz?!puz.hub&&!puz.busy&&!puz.done:!busy&&!over&&!rv);
 function threats(g){
  const f=g.fen(),key=f+me;if(THC&&THC.k===key)return THC.v;
  const v={bad:[],win:[]};
@@ -369,6 +370,13 @@ function startPuz(){
 function puzLoad(){
  const e=puz.L[puz.i];puz.tries=0;puz.done=false;puz.busy=false;
  VW=new Chess(e.fen);VL=null;sel=null;HX=null;
+ if(puz.hub){
+  if(puz.end&&Date.now()>puz.end)return rushEnd();
+  me=VW.turn();az=me==="b"?Math.PI:0;
+  if(puz.hub==="spot"&&!e.spotted){puz.busy=true;$("coach").innerHTML=`<p><b>Spot the trick (${puz.i+1} of ${puz.L.length}).</b> ${e.side} to move. Which kind of puzzle is this?</p><p class="acts">${THEMES.map(x=>`<button data-act="spot" data-t="${x}">${x}</button>`).join("")}</p><p class="acts"><button data-act="puzexit">Exit</button></p>`;setSt("Spot the trick");render();return}
+  const nt=puz.note?`<p><b>${puz.note}</b></p>`:"";puz.note="";
+  $("coach").innerHTML=`${nt}<p><b>Puzzle ${puz.i+1} of ${puz.L.length}</b>${puz.hub==="spot"||puz.hub==="rush"?"":" · "+e.th}</p><p>${e.side} to move. Find the best move. It may be an attack or a defence.</p><p class="acts"><button data-act="puzshow">Show answer</button><button data-act="puznext">Skip</button><button data-act="puzexit">Exit</button></p>`;
+  setSt(puz.end?`Rush: ${puz.ok} solved · ${Math.max(0,Math.round((puz.end-Date.now())/1000))}s left`:`Puzzle ${puz.i+1} of ${puz.L.length}: ${e.side} to move`);render();return}
  $("coach").innerHTML=`<p><b>Puzzle ${puz.i+1} of ${puz.L.length}</b></p><p>In your game you played <b>${e.san}</b> here (${e.gn}). Find a better move.</p><p class="acts"><button data-act="puzshow">Show answer</button><button data-act="puznext">Skip</button><button data-act="puzexit">Exit puzzles</button></p>`;
  setSt(`Puzzle ${puz.i+1} of ${puz.L.length}: find a better move`);render();
 }
@@ -376,14 +384,17 @@ async function puzMove(from,to){
  const e=puz.L[puz.i],id=gid,pz=puz;pz.busy=true;HX=null;
  const m=VW.move({from,to,promotion:"q"});VL={from,to};render();
  const best=from+to===e.bf+e.bt;let loss=0;
+ if(e.hub&&e.sc===undefined){setSt("Checking your move…");e.sc=(await search(e.fen,10,20)).sc;if(puz!==pz||id!==gid)return}
  if(!best&&!VW.game_over()){setSt("Checking your move…");const sc=await search(VW.fen(),10,20);if(puz!==pz||id!==gid)return;loss=Math.max(0,cl(e.sc)+cl(sc.sc))}
  if(loss<=40){
   pz.done=true;pz.ok++;if(pz.tries===0)pz.first++;
   const fin=pz.i===pz.L.length-1;
-  $("coach").innerHTML=`<p><b>${best?"Correct!":"Good alternative!"}</b> ${best?`${e.best} is the move the engine prefers.`:`${m.san} is nearly as good as ${e.best}.`} In the game you played ${e.san} (${e.gn}).</p><p>${e.text}</p><p><button class="pri" data-act="puznext">${fin?"Finish":"Next puzzle"}</button></p>`;
+  $("coach").innerHTML=`<p><b>${best?"Correct!":"Good alternative!"}</b> ${best?`${e.best} is the move the engine prefers.`:`${m.san} is nearly as good as ${e.best}.`} ${e.hub?"":`In the game you played ${e.san} (${e.gn}).`}</p><p>${e.text}</p><p><button class="pri" data-act="puznext">${fin?"Finish":"Next puzzle"}</button></p>`;
   setSt("Solved!");sfx("check");
+  if(pz.hub){hubRec(e,pz.tries===0,false);if(pz.hub==="rush"){const k=pz.i;setTimeout(()=>{if(puz===pz&&pz.i===k)puzNext()},900)}}
  }else{
   VW.undo();VL=null;pz.tries++;pz.busy=false;
+  if(pz.hub){if(pz.tries===1)hubRec(e,false,true);if(pz.hub==="rush"){const k=pz.i;setTimeout(()=>{if(puz===pz&&pz.i===k)puzNext()},1200)}}
   $("coach").innerHTML=`<p><b>Not quite.</b> ${m.san} loses about ${(Math.min(loss,900)/100).toFixed(1)} pawns compared with the best move. Think about what the computer can capture or attack, then try another move.</p><p class="acts"><button data-act="puzshow">Show answer</button><button data-act="puznext">Skip</button><button data-act="puzexit">Exit puzzles</button></p>`;
   setSt("Try again");
  }
@@ -398,7 +409,7 @@ function puzShow(){
 function puzNext(){
  if(!puz)return;
  puz.i++;HX=null;
- if(puz.i>=puz.L.length){
+ if(puz.i>=puz.L.length){if(puz.hub)return hubDone();
   VW=null;VL=null;sel=null;
   $("coach").innerHTML=`<p><b>Puzzles finished.</b> You found a good move in ${puz.ok} of ${puz.L.length} (${puz.first} on the first try).</p><p>Mistakes you fix on the board are mistakes you will not repeat in games.</p><p><button class="pri" data-act="puzexit">Back to results</button></p>`;
   setSt("Puzzles finished");render();
@@ -406,6 +417,7 @@ function puzNext(){
 }
 function puzExit(){
  if(!puz)return;
+ if(puz.hub){newGame();renderHub();return}
  setSt(puz.st);puz=null;VW=null;VL=null;HX=null;sel=null;
  $("coach").innerHTML="<p>Back to your results. Press New game to play again.</p>";
  render();$("vd").scrollIntoView({behavior:"smooth"});
@@ -427,8 +439,49 @@ function renderProg(){
  el.innerHTML=`<b>My progress</b><p>Games: ${HIST.length}. Average accuracy: ${avg}%. Best: ${Math.max(...a)}%. Last: ${a[a.length-1]}%.</p>${svg}<p class="lg">Accuracy of your last ${pts.length} games (higher is better).</p><p>${trend} Blunders in your last 5 games: ${bl}.</p><button data-act="clrprog">Clear history</button>`;
 }
 
+/* ---------- Training Hub: tactics bank, daily 5, rush, spot the trick ---------- */
+const PZ=[{"th": "Mate in 1", "fen": "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1", "mv": "a1a8", "l": "Back-rank mate: the king is trapped behind its own pawns. Always check if the enemy king has an escape square."}, {"th": "Mate in 1", "fen": "7k/8/6K1/8/8/8/8/Q7 w - - 0 1", "mv": "a1a8", "l": "Queen and king work as a team: the king guards the escape squares, the queen gives check."}, {"th": "Mate in 1", "fen": "6rk/6pp/8/6N1/8/8/8/6K1 w - - 0 1", "mv": "g5f7", "l": "Smothered mate: the king is boxed in by its own pieces, and only a knight can give check."}, {"th": "Mate in 1", "fen": "k7/8/1K6/8/8/8/8/7R w - - 0 1", "mv": "h1h8", "l": "A rook on the back rank mates when your king covers the other squares."}, {"th": "Mate in 1", "fen": "3r2k1/5ppp/8/8/8/8/5PPP/3Q2K1 w - - 0 1", "mv": "d1d8", "l": "Capturing with check can be mate. The rook on d8 was the only defender."}, {"th": "Mate in 1", "fen": "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4", "mv": "h5f7", "l": "Scholar's mate: the queen on f7 is protected by the bishop, and the king has no escape."}, {"th": "Mate in 1", "fen": "k7/8/KQ6/8/8/8/8/8 w - - 0 1", "mv": "b6b7", "l": "Check every queen move for stalemate. Here a safe mating move exists."}, {"th": "Stalemate trap", "fen": "7k/5K2/8/6Q1/8/8/8/8 w - - 0 1", "mv": "g5g7", "l": "Many queen moves stalemate the king. Only a protected queen next to the king mates."}, {"th": "Fork", "fen": "r3k3/pp6/8/3N4/8/8/PP6/4K3 w - - 0 1", "mv": "d5c7", "l": "Knight fork: one jump attacks the king and the rook. The king must move, and you win the rook."}, {"th": "Fork", "fen": "2q3k1/5ppp/8/5N2/8/8/8/6K1 w - - 0 1", "mv": "f5e7", "l": "Royal fork: a knight check that also attacks the queen. Look for squares where the knight hits two big pieces."}, {"th": "Fork", "fen": "4k3/pp6/8/2n1r3/8/3P4/PP6/5K2 w - - 0 1", "mv": "d3d4", "l": "Pawn fork: a small pawn attacks two bigger pieces at once."}, {"th": "Skewer", "fen": "3k3q/8/8/8/8/8/8/R5K1 w - - 0 1", "mv": "a1a8", "l": "Skewer: check the valuable piece first. When it moves, you capture what stands behind it."}, {"th": "Free piece", "fen": "r3k3/pp6/8/3b4/8/8/PP6/3RK3 w - - 0 1", "mv": "d1d5", "l": "Before every move, look for undefended pieces. This bishop has no protector."}, {"th": "Stop the mate", "fen": "6k1/5ppp/8/8/8/8/8/3R2K1 b - - 0 1", "mv": "g7g5", "l": "White threatens Rd8 mate. Make an escape square (luft) for your king."}, {"th": "Stop the mate", "fen": "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 5 4", "mv": "g7g6", "l": "White threatens Qxf7 mate. Defend f7 and hit the queen at the same time: g6 or Nf6."}, {"th": "Mate in 1", "fen": "k7/2Q5/1K6/8/8/8/8/8 w - - 0 1", "mv": "c7a7", "l": "Queen next to a king protected by your king is usually checkmate."}];
+const THEMES=[...new Set(PZ.map(p=>p.th))];
+const ds=d=>d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate(),td=()=>ds(new Date());
+function seeded(s){let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))>>>0;return()=>(h=(h*1664525+1013904223)>>>0)/4294967296}
+function shuf(a,r){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function mkE(p){const c=new Chess(p.fen),sd=c.turn()==="w"?"White":"Black",m=c.move({from:p.mv.slice(0,2),to:p.mv.slice(2,4),promotion:p.mv[4]||"q"});
+ return{hub:1,fen:p.fen,bf:p.mv.slice(0,2),bt:p.mv.slice(2,4),best:m.san,san:m.san,gn:p.th,text:p.l,th:p.th,side:sd}}
+let HB={s:{l:"",n:0},th:{},rush:0};try{HB=Object.assign(HB,JSON.parse(localStorage.getItem("cc-hub")||"{}"))}catch(e){}
+const saveHB=()=>{try{localStorage.setItem("cc-hub",JSON.stringify(HB))}catch(e){}};
+function hubRec(e,okFirst,fail){const t=HB.th[e.th]||(HB.th[e.th]=[0,0]);if(fail)t[1]++;else if(okFirst){t[0]++;t[1]++}saveHB()}
+function renderHub(){
+ const el=$("hub"),done=HB.s.l===td(),ws=Object.entries(HB.th).filter(x=>x[1][1]>=2).sort((a,b)=>a[1][0]/a[1][1]-b[1][0]/b[1][1])[0];
+ el.innerHTML=`<b>Training Hub</b><p class="lg">Streak: <b>${HB.s.n}</b> day${HB.s.n===1?"":"s"}${done?" (today done)":""} · Rush best: <b>${HB.rush}</b></p>${ws&&ws[1][0]<ws[1][1]?`<p class="lg">Needs practice: <b>${ws[0]}</b> (${ws[1][0]} of ${ws[1][1]} right first try)</p>`:""}<p class="acts"><button class="pri" data-act="hubdaily">Daily 5${done?" again":""}</button><button data-act="hubrush">Puzzle Rush (3 min)</button><button data-act="hubspot">Spot the trick</button></p><p class="acts"><select id="hth">${THEMES.map(x=>`<option>${x}</option>`).join("")}</select><button data-act="hubtheme">Practise theme</button></p>`;
+}
+function hubStart(kind,list){
+ gid++;busy=true;rv=null;HX=null;sel=null;
+ puz={L:list.map(mkE),i:0,ok:0,first:0,tries:0,done:false,busy:false,st:$("st").textContent,hub:kind,end:kind==="rush"?Date.now()+18e4:0};
+ puzLoad();$("L").scrollIntoView({behavior:"smooth"});
+}
+function rushEnd(){
+ const p=puz;if(p.ok>HB.rush)HB.rush=p.ok;saveHB();VW=null;VL=null;sel=null;HX=null;p.busy=true;
+ $("coach").innerHTML=`<p><b>Rush finished!</b> You solved <b>${p.ok}</b>. Best ever: <b>${HB.rush}</b>.</p><p class="acts"><button class="pri" data-act="hubrush">Go again</button><button data-act="puzexit">Back</button></p>`;
+ setSt("Rush finished");render();renderHub();
+}
+function hubDone(){
+ const p=puz;if(p.hub==="rush")return rushEnd();
+ VW=null;VL=null;sel=null;HX=null;let x="";
+ if(p.hub==="daily"){const t=td(),y=ds(new Date(Date.now()-864e5));if(HB.s.l!==t){HB.s.n=HB.s.l===y?HB.s.n+1:1;HB.s.l=t}x=`<p>Daily 5 complete! Streak: <b>${HB.s.n}</b> day${HB.s.n===1?"":"s"}.</p>`}
+ if(p.hub==="spot")x=`<p>You named the trick correctly <b>${p.sp||0}</b> of ${p.L.length} times.</p>`;
+ saveHB();
+ $("coach").innerHTML=`<p><b>Finished.</b> Solved ${p.ok} of ${p.L.length} (${p.first} on the first try).</p>${x}<p><button class="pri" data-act="puzexit">Back to game</button></p>`;
+ setSt("Finished");render();renderHub();
+}
+
 /* shared click handling for helper buttons */
-function act(a){
+function act(a,t){
+ if(a==="hubdaily")hubStart("daily",shuf(PZ,seeded(td())).slice(0,5));
+ else if(a==="hubrush")hubStart("rush",[...shuf(PZ,Math.random),...shuf(PZ,Math.random)]);
+ else if(a==="hubspot")hubStart("spot",shuf(PZ,Math.random).slice(0,8));
+ else if(a==="hubtheme")hubStart("theme",PZ.filter(p=>p.th===$("hth").value));
+ else if(a==="spot"&&puz){const e=puz.L[puz.i];e.spotted=1;if(t===e.th)puz.sp=(puz.sp||0)+1;puz.note=t===e.th?`Yes! It is a ${e.th} puzzle.`:`It is a ${e.th} puzzle.`;puzLoad()}
+ else
  if(a==="retry")retry();
  else if(a==="puz")startPuz();
  else if(a==="puzshow")puzShow();
@@ -442,7 +495,7 @@ function act(a){
  else if(a==="rvbefore"&&rv){rv.before=!rv.before;rvShow()}
  else if(a==="clrprog"){HIST=[];saveHist();renderProg()}
 }
-document.addEventListener("click",ev=>{const b=ev.target.closest("[data-act]");if(b)act(b.dataset.act)});
+document.addEventListener("click",ev=>{const b=ev.target.closest("[data-act]");if(b)act(b.dataset.act,b.dataset.t)});
 document.addEventListener("keydown",ev=>{
  if(!over||puz||$("rvbar").hidden||!/^Arrow(Left|Right)$/.test(ev.key)||/SELECT|INPUT|DETAILS|SUMMARY/.test(document.activeElement.tagName))return;
  rvGo(ev.key==="ArrowLeft"?-1:1);
@@ -898,7 +951,7 @@ $("skin").onchange=()=>applySkin($("skin").value);
 $("pz").onclick=()=>{paused=!paused;$("pz").textContent=paused?"Resume":"Pause";if(!paused&&!over)setSt("Continuing…")};
 try{const sv=localStorage.getItem("cc-skin");if(sv&&SKINS[sv]){$("skin").value=sv;applySkin(sv)}}catch(e){}
 $("hm").onclick=doHelp;$("hb").onclick=doHint;$("fb").onclick=finish;
-buildOpts();syncMode();render();
+buildOpts();syncMode();renderHub();render();
 ready.then(newGame);
 </script>
 </body>
